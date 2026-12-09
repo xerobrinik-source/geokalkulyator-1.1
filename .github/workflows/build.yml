@@ -248,6 +248,13 @@ jobs:
                   } catch (e: Exception) { "" }
               }
 
+              private fun sendPhrase(json: String) {
+                  val text = textOf(json)
+                  if (text.isNotEmpty() && wantedByPage) {
+                      dispatchEvent("{\"type\":\"result\",\"text\":" + jsonArg(text) + "}")
+                  }
+              }
+
               private fun startListening() {
                   main.post {
                       wantedByPage = true
@@ -280,13 +287,13 @@ jobs:
                           val svc = SpeechService(rec, 16000.0f)
                           val mm = m
                           svc.setResultListener(object : RecognitionListener {
-                              override fun onResult(json: String) {
-                                  val text = textOf(json)
-                                  if (text.isNotEmpty() && wantedByPage) {
-                                      dispatchEvent("{\"type\":\"result\",\"text\":" + jsonArg(text) + "}")
-                                  }
-                              }
                               override fun onPartialResult(json: String) {
+                              }
+                              override fun onResult(json: String) {
+                                  sendPhrase(json)
+                              }
+                              override fun onFinalResult(json: String) {
+                                  sendPhrase(json)
                               }
                               override fun onError(e: Exception) {
                                   listening = false
