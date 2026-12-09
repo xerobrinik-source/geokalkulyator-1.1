@@ -1299,6 +1299,90 @@ function v6Fill(toks,items){
   Object.assign(curVals,res);LS.set('vals_'+curTask,curVals);renderTask();
   return res;
 }
+/* ===== Голосовой ввод v11: страховка v9/v10, видимые ошибки ===== */
+var V9_FIX={'девяноста':'девяносто','сорока':'сорок','двадцати':'двадцать','тридцати':'тридцать','пятидесяти':'пятьдесят','шестидесяти':'шестьдесят','семидесяти':'семьдесят','восьмидесяти':'восемьдесят','девяти':'девять','пяти':'пять','шести':'шесть','семи':'семь','восьми':'восемь'};
+var v9SplitGlued=function(w){
+  if(/^\d+$/.test(w)||NUMW[w]!==undefined||HUNDW[w]!==undefined)return[w];
+  for(var k=2;k<w.length-1;k++){
+    var a=w.slice(0,k),b=w.slice(k);
+    if((NUMW[a]!==undefined||HUNDW[a]!==undefined)&&(NUMW[b]!==undefined||HUNDW[b]!==undefined))return[a,b];
+  }
+  return[w];
+};
+function v6Numbers(text){
+  var s=String(text||'').toLowerCase().replace(/ё/g,'е');
+  s=s.replace(/(\d)[.,\s\u00A0]+000(?![\d.,])/g,'$1000');
+  var raw=s.split(/[^а-яa-z0-9]+/).filter(Boolean).filter(function(w){return w!=='и';});
+  var toks=[];raw.forEach(function(w){if(V9_FIX[w])w=V9_FIX[w];toks=toks.concat(v9SplitGlued(w));});
+  if(!/\d/.test(s)){var ws=wordsToNumbers(toks.join(' '))||[];return ws.map(function(v){return{v:v};});}
+  var items=[],cur=null,zrun=0,intPart=null,fracNum=null,inFrac=false,neg=false;
+  var sg=function(v){return neg?-v:v;};
+  var flush=function(){
+    if(cur!=null){items.push({v:sg(cur)});cur=null;neg=false;}
+    if(zrun>0){items.push({z:sg(zrun)});zrun=0;neg=false;}
+    if(inFrac&&fracNum!=null){items.push({v:sg((intPart||0)+(fracNum<10?fracNum/10:fracNum/100))});fracNum=null;neg=false;}
+    inFrac=false;intPart=null;
+  };
+  for(var i=0;i<toks.length;i++){
+    var w=toks[i];
+    if(w==='минус'||w==='минусов'){neg=true;continue;}
+    var dm=w.match(/^-(\d+)$/);
+    if(dm){flush();cur=sg(parseInt(dm[1],10));neg=false;continue;}
+    if(/^\d+$/.test(w)){
+      var v=parseInt(w,10);
+      if(inFrac){fracNum=(fracNum==null?0:fracNum*10)+v;continue;}
+      if(cur!=null&&/^\d{3}$/.test(w)){cur=cur*1000+v;continue;}
+      flush();cur=sg(v);neg=false;continue;
+    }
+    if(w==='ноль'||w==='нуль'){if(cur!=null)zrun++;else{flush();items.push({v:sg(0)});neg=false;}continue;}
+    var x=(NUMW[w]!==undefined)?NUMW[w]:((HUNDW[w]!==undefined)?HUNDW[w]:null);
+    if(x!=null){
+      if(inFrac){fracNum=(fracNum==null?0:fracNum*10)+x;continue;}
+      if(x>=100){if(cur!=null)flush();cur=sg(x);neg=false;}
+      else if(cur!=null&&x>=20){flush();cur=sg(x);neg=false;}
+      else if(cur!=null&&x<10&&cur>=20){cur+=x;}
+      else if(cur!=null){flush();cur=sg(x);neg=false;}
+      else{cur=sg(x);neg=false;}
+      continue;
+    }
+    if(w==='тысяч'||w==='тысячи'||w==='тысячу'){
+      if(cur!=null){items.push({v:sg(cur*1000)});cur=null;neg=false;}else{items.push({v:sg(1000)});neg=false;}
+      if(zrun>0){items.push({z:zrun});zrun=0;}
+      continue;
+    }
+    if(w==='целых'||w==='целая'){inFrac=true;intPart=sg(cur||0);cur=null;neg=false;zrun=0;fracNum=null;continue;}
+    if(w==='десятых'||w==='десятая'){if(inFrac&&fracNum!=null){items.push({v:sg((intPart||0)+fracNum/10)});neg=false;}inFrac=false;fracNum=null;intPart=null;continue;}
+    if(w==='сотых'||w==='сотая'){if(inFrac&&fracNum!=null){items.push({v:sg((intPart||0)+fracNum/100)});neg=false;}inFrac=false;fracNum=null;intPart=null;continue;}
+    flush();
+  }
+  flush();
+  return items;
+}
+var v11Busy=false;
+function startRec(){
+  if(typeof webkitSpeechRecognition==='undefined'&&typeof SpeechRecognition==='undefined'){voiceSession=false;setMic('Распознавание речи недоступно');return;}
+  if(v11Busy||recOn)return;v11Busy=true;
+  try{if(rec){rec.onend=null;rec.onerror=null;rec.onresult=null;try{rec.stop();}catch(e){}}}catch(e){}
+  var R=window.SpeechRecognition||window.webkitSpeechRecognition;
+  rec=new R();rec.lang='ru-RU';rec.interimResults=false;rec.continuous=false;
+  rec.onresult=function(e){try{var tt=e.results[e.results.length-1][0].transcript;handleTranscript(tt);}catch(err){
+    var vc=document.getElementById('voiceCmd');
+    if(vc)vc.textContent='ошибка: '+err.message;
+  }};
+  rec.onend=function(){recOn=false;var el=document.getElementById('micBtn');if(el)el.classList.remove('on');
+    if(voiceSession)setTimeout(maybeResume,350);else setMic('Нажмите и говорите');};
+  rec.onerror=function(e){recOn=false;var el=document.getElementById('micBtn');if(el)el.classList.remove('on');
+    var er=(e&&e.error)||'';
+    if(er==='not-allowed'||er==='service-not-allowed'){voiceSession=false;setMic('Нет доступа к микрофону — разрешите в настройках');return;}
+    v7NetErr=(typeof v7NetErr==='number')?v7NetErr+1:1;
+    if(v7NetErr>=3){setMic('Нет связи с сервисом распознавания. Проверьте интернет…');setTimeout(function(){v7NetErr=0;if(voiceSession)maybeResume();},8000);}
+    else{setMic('Поднимаю микрофон ('+v7NetErr+')…');if(voiceSession)setTimeout(maybeResume,1200);}
+  };
+  recOn=true;
+  try{rec.start();var el=document.getElementById('micBtn');if(el)el.classList.add('on');setMic('Слушаю…');}
+  catch(e){recOn=false;setMic('Поднимаю микрофон…');setTimeout(maybeResume,900);}
+  v11Busy=false;
+}
 
 </script>
 </body>
