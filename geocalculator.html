@@ -77,7 +77,7 @@ nav .ic{display:block;font-size:20px;margin-bottom:2px}
     </div>
     <div class="card"><h3>🗣 Голосовые команды</h3>
       <div class="hint">Скажите одну из команд:
-      «треугольник» — решение треугольника; «прямая задача» — точка по углу и дальности; «обратная задача» — угол и дальность по точкам; «засечка» — точка с двух пунктов; «тысячные» — перевод углов; «высота» — высота объекта и превышение; «закладки» — список закладок; «повтори» — повторить ответ; «отмена» — прервать.</div>
+      «треугольник» — решение треугольника; «прямая задача» — точка по углу и дальности; «обратная задача» — угол и дальность по точкам; «засечка» — точка с двух пунктов; «тысячные» — перевод углов; «высота» — высота объекта и превышение; «закладки» — список закладок; «посчитать» — посчитать введённые значения; «заново» — очистить поля; «повтори» — повторить ответ; «отмена» — выключить микрофон.</div>
       <div class="hint">Числа говорите подряд, они подставятся в поля по порядку. «Семь сорок пять» — это 7.45, «пятьдесят пять тысяч» — 55000, «одиннадцать целых три» — 11.3.</div>
     </div>
   </section>
@@ -597,11 +597,16 @@ function wordsToNumbers(text){
   if(inFrac)fracFin();else flush();
   return out;
 }
+let voiceSession=false,speakingNow=false;
+function fieldLabel(f){try{return document.getElementById(f.id).closest('.f').querySelector('label').textContent;}catch(e){return 'поле';}}
+function remainingFields(){return fieldSeq.filter(f=>{const v=curVals[f.id];return v==null||String(v).trim()==='';});}
 function handleTranscript(text){
   const t=text.toLowerCase();
   let cmd=null;
   if(/повтор/.test(t))cmd='repeat';
-  else if(/отмен/.test(t))cmd='cancel';
+  else if(/отмен|стоп|хватит/.test(t))cmd='cancel';
+  else if(/посчита|счита|решит/.test(t))cmd='calc';
+  else if(/заново|сначала|очисти/.test(t))cmd='reset';
   else if(/засеч/.test(t))cmd='sec';
   else if(/треугольн/.test(t))cmd='tri';
   else if(/прям/.test(t))cmd='dir';
@@ -612,11 +617,11 @@ function handleTranscript(text){
   else if(/журнал/.test(t))cmd='journal';
   else if(/настройк/.test(t))cmd='more';
   if(cmd){doCommand(cmd);return;}
-  /* числа -> поля текущей задачи */
+  /* числа -> свободные поля текущей задачи по порядку */
   const numbers=wordsToNumbers(text);
-  if(!numbers.length){speak('Не расслышала числа. Скажите команду или числа.');return;}
+  if(!numbers.length){speak('Не расслышала числа. Скажите числа или команду.');return;}
   let i=0;const res={};
-  fieldSeq.forEach(f=>{
+  remainingFields().forEach(f=>{
     if(i>=numbers.length)return;
     if(f.t==='a'&&S.units==='mil'){
       const n=numbers[i];
@@ -631,35 +636,56 @@ function handleTranscript(text){
   });
   Object.assign(curVals,res);LS.set('vals_'+curTask,curVals);renderTask();
   document.getElementById('voiceCmd').textContent='введено: '+numbers.join(', ');
-  speak('Значения подставлены. Нажмите посчитать или скажите повтори.');
+  const rest=remainingFields();
+  if(!Object.keys(res).length){speak('Не поняла значения. Скажите числа по порядку. Следующее поле: '+fieldLabel(rest[0]));return;}
+  if(!rest.length){speak('Все значения введены. Скажите: посчитать.');return;}
+  speak('Принято. Следующее: '+fieldLabel(rest[0])+'. Осталось полей: '+rest.length);
 }
 function doCommand(c){
-  if(c==='repeat'){if(curResult)speak(curResult.voice||curResult.html);return;}
-  if(c==='cancel'){stopRec();return;}
+  if(c==='repeat'){if(curResult)speak(curResult.voice||curResult.html);else speak('Ответа ещё нет');return;}
+  if(c==='cancel'){voiceSession=false;stopRec();setMic('Нажмите и говорите');return;}
+  if(c==='calc'){calcTask();return;}
+  if(c==='reset'){curVals={};LS.set('vals_'+curTask,{});LS.set('res_'+curTask,null);renderTask();document.getElementById('taskRes').innerHTML='';curResult=null;speak('Поля очищены. Говорите значения по порядку.');return;}
   if(c==='bookmarks'){showTab('more');return;}
   if(c==='journal'){showTab('journal');return;}
   if(c==='more'){showTab('more');return;}
   curTask=c;curVals=LS.get('vals_'+curTask,{});LS.set('curTask',curTask);
   showTab('tasks');renderTask();
   document.getElementById('voiceCmd').textContent=TASKS[c].name;
-  speak('Задача: '+TASKS[c].name+'. Говорите значения по порядку.');
+  const rest=remainingFields();
+  speak('Задача: '+TASKS[c].name+'. Говорите значения по порядку. Первое поле: '+(rest.length?fieldLabel(rest[0]):'все заполнено, скажите посчитать'));
 }
-function speak(text){
-  if(!S.voice)return;
-  if(typeof speechSynthesis==='undefined')return;
-  try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='ru-RU';u.rate=+S.rate||1;speechSynthesis.speak(u);}catch(e){}
+function speak(text,then){
+  if(typeof speechSynthesis!=='undefined'&&S.voice){
+    try{
+      speechSynthesis.cancel();
+      const u=new SpeechSynthesisUtterance(text);u.lang='ru-RU';u.rate=+S.rate||1;
+      speakingNow=true;
+      u.onend=u.onerror=()=>{speakingNow=false;if(then)then();maybeResume();};
+      speechSynthesis.speak(u);return;
+    }catch(e){}
+  }
+  if(then)then();
+  maybeResume();
+}
+function maybeResume(){
+  if(!voiceSession||speakingNow||recOn)return;
+  setTimeout(()=>{if(voiceSession&&!speakingNow&&!recOn)startRec();},250);
 }
 function startRec(){
-  if(typeof webkitSpeechRecognition==='undefined'&&typeof SpeechRecognition==='undefined'){setMic('Распознавание речи недоступно в этом браузере');return;}
+  if(typeof webkitSpeechRecognition==='undefined'&&typeof SpeechRecognition==='undefined'){voiceSession=false;setMic('Распознавание речи недоступно в этом браузере');return;}
   const R=window.SpeechRecognition||window.webkitSpeechRecognition;
   rec=new R();rec.lang='ru-RU';rec.interimResults=false;rec.continuous=false;
   rec.onresult=e=>{const t=e.results[e.results.length-1][0].transcript;handleTranscript(t);};
-  rec.onend=()=>{recOn=false;document.getElementById('micBtn').classList.remove('on');setMic('Нажмите и говорите');};
-  rec.onerror=e=>{recOn=false;document.getElementById('micBtn').classList.remove('on');setMic('Ошибка: '+e.error+'. Разрешите доступ к микрофону');};
-  try{rec.start();recOn=true;document.getElementById('micBtn').classList.add('on');setMic('Слушаю…');}catch(e){setMic('Не удалось включить микрофон');}
+  rec.onend=()=>{recOn=false;const el=document.getElementById('micBtn');if(el)el.classList.remove('on');if(voiceSession){maybeResume();}else setMic('Нажмите и говорите');};
+  rec.onerror=e=>{recOn=false;const el=document.getElementById('micBtn');if(el)el.classList.remove('on');
+    if(e.error==='not-allowed'||e.error==='service-not-allowed'){voiceSession=false;setMic('Ошибка: разрешите доступ к микрофону');}
+    else if(voiceSession){setTimeout(maybeResume,600);}
+  };
+  try{rec.start();recOn=true;const el=document.getElementById('micBtn');if(el)el.classList.add('on');setMic('Слушаю…');}catch(e){setMic('Не удалось включить микрофон');setTimeout(maybeResume,900);}
 }
-function stopRec(){try{if(rec)rec.stop();}catch(e){}recOn=false;if(hasDoc)document.getElementById('micBtn').classList.remove('on');}
-function toggleRec(){if(recOn)stopRec();else startRec();}
+function stopRec(){voiceSession=false;try{if(rec)rec.stop();}catch(e){}recOn=false;if(hasDoc)document.getElementById('micBtn').classList.remove('on');}
+function toggleRec(){if(recOn||voiceSession){voiceSession=false;try{if(rec)rec.stop();}catch(e){}recOn=false;document.getElementById('micBtn').classList.remove('on');setMic('Нажмите и говорите');}else{voiceSession=true;startRec();}}
 function setMic(t){const el=document.getElementById('micState');if(el)el.textContent=t;}
 
 /* ================= Навигация и экраны ================= */
