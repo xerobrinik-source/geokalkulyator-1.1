@@ -133,25 +133,43 @@ jobs:
 
           import android.Manifest
           import android.app.Activity
+          import android.content.Intent
           import android.content.pm.PackageManager
           import android.os.Bundle
+          import android.os.Handler
+          import android.os.Looper
+          import android.speech.RecognitionListener
+          import android.speech.RecognizerIntent
+          import android.speech.SpeechRecognizer
           import android.webkit.GeolocationPermissions
+          import android.webkit.JavascriptInterface
           import android.webkit.PermissionRequest
           import android.webkit.WebChromeClient
           import android.webkit.WebView
+          import android.webkit.WebViewClient
 
           class MainActivity : Activity() {
+
+              private var web: WebView? = null
+              private var recognizer: SpeechRecognizer? = null
+              private var listening = false
+              private var wantedByPage = false
+              private var continuous = false
+              private val main = Handler(Looper.getMainLooper())
+              private val restart = Runnable { if (wantedByPage && !listening) startListening() }
+
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
-                  val web = WebView(this)
-                  setContentView(web)
-                  web.settings.javaScriptEnabled = true
-                  web.settings.domStorageEnabled = true
-                  web.settings.mediaPlaybackRequiresUserGesture = false
-                  web.settings.allowFileAccess = true
-                  web.webChromeClient = object : WebChromeClient() {
-                      override fun onPermissionRequest(r: PermissionRequest) {
-                          runOnUiThread { r.grant(r.resources) }
+                  val w = WebView(this)
+                  web = w
+                  setContentView(w)
+                  w.settings.javaScriptEnabled = true
+                  w.settings.domStorageEnabled = true
+                  w.settings.mediaPlaybackRequiresUserGesture = false
+                  w.settings.allowFileAccess = true
+                  w.webChromeClient = object : WebChromeClient() {
+                      override fun onPermissionRequest(request: PermissionRequest) {
+                          runOnUiThread { request.grant(request.resources) }
                       }
                       override fun onGeolocationPermissionsShowPrompt(
                           origin: String?,
@@ -160,6 +178,16 @@ jobs:
                           callback?.invoke(origin, true, false)
                       }
                   }
+                  w.webViewClient = object : WebViewClient() {
+                      override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                          view?.evaluateJavascript(POLYFILL, null)
+                      }
+                      override fun onPageFinished(view: WebView?, url: String?) {
+                          view?.evaluateJavascript(POLYFILL, null)
+                      }
+                  }
+                  w.addJavascriptInterface(SpeechBridge(), "AndroidSpeech")
+
                   val wanted = arrayOf(
                       Manifest.permission.RECORD_AUDIO,
                       Manifest.permission.ACCESS_FINE_LOCATION,
@@ -171,8 +199,151 @@ jobs:
                   if (missing.isNotEmpty()) {
                       requestPermissions(missing.toTypedArray(), 1)
                   }
-                  web.loadUrl("file:///android_asset/geocalculator.html")
+                  w.loadUrl("file:///android_asset/geocalculator.html")
               }
+
+              override fun onDestroy() {
+                  wantedByPage = false
+                  try { recognizer?.stopListening() } catch (e: Exception) {}
+                  try { recognizer?.destroy() } catch (e: Exception) {}
+                  recognizer = null
+                  super.onDestroy()
+              }
+
+              private fun jsonArg(s: String): String {
+                  val sb = StringBuilder("\"")
+                  for (c in s) {
+                      when (c) {
+                          '"' -> sb.append("\\\"")
+                          '\\' -> sb.append("\\\\")
+                          '\n' -> sb.append("\\n")
+                          '\r' -> sb.append("\\r")
+                          else -> if (c < ' ') sb.append(String.format("\\u%04x", c.code)) else sb.append(c)
+                      }
+                  }
+                  sb.append("\"")
+                  return sb.toString()
+              }
+
+              private fun dispatchEvent(json: String) {
+                  web?.evaluateJavascript("window.__nsrEvent && window.__nsrEvent($json)", null)
+              }
+
+              private fun dispatchPartial(text: String) {
+                  web?.evaluateJavascript("window.__nsrPartial && window.__nsrPartial(${jsonArg(text)})", null)
+              }
+
+              private fun startListening() {
+                  if (SpeechRecognizer.isRecognitionAvailable(this)) {
+                      if (recognizer == null) {
+                          recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+                      }
+                      val r = recognizer ?: return
+                      val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                      intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                      intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+                      intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                      r.setRecognitionListener(Listener())
+                      r.startListening(intent)
+                      listening = true
+                  } else {
+                      dispatchEvent("{\"type\":\"error\",\"error\":\"unavailable\"}")
+                  }
+              }
+
+              private inner class Listener : RecognitionListener {
+                  override fun onResults(results: Bundle) {
+                      listening = false
+                      val text = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
+                      if (text.isNotEmpty()) {
+                          dispatchEvent("{\"type\":\"result\",\"text\":" + jsonArg(text) + "}")
+                      }
+                      if (continuous && wantedByPage) main.postDelayed(restart, 500)
+                  }
+                  override fun onError(error: Int) {
+                      listening = false
+                      if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                          dispatchEvent("{\"type\":\"error\",\"error\":\"not-allowed\"}")
+                      } else if (continuous && wantedByPage) {
+                          main.postDelayed(restart, 700)
+                      }
+                  }
+                  override fun onPartialResults(partialResults: Bundle) {
+                      val text = partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
+                      if (text.isNotEmpty()) dispatchPartial(text)
+                  }
+                  override fun onReadyForSpeech(params: Bundle?) {}
+                  override fun onBeginningOfSpeech() {}
+                  override fun onRmsChanged(rmsdB: Float) {}
+                  override fun onBufferReceived(buffer: ByteArray?) {}
+                  override fun onEndOfSpeech() {}
+                  override fun onEvent(eventType: Int, params: Bundle?) {}
+              }
+
+              private inner class SpeechBridge {
+                  @JavascriptInterface
+                  fun start(cont: Int) {
+                      main.post {
+                          wantedByPage = true
+                          continuous = cont == 1
+                          if (!listening) startListening()
+                      }
+                  }
+                  @JavascriptInterface
+                  fun stop() {
+                      main.post {
+                          wantedByPage = false
+                          continuous = false
+                          try { recognizer?.stopListening() } catch (e: Exception) {}
+                          listening = false
+                      }
+                  }
+              }
+
+              private val POLYFILL = """
+                  (function(){
+                    if (window.__nsrInstalled) return;
+                    window.__nsrInstalled = true;
+                    window.__nsrRec = null;
+                    window.__nsrEvent = function(data){
+                      var r = window.__nsrRec;
+                      if (!r) return;
+                      if (data.type === 'error') {
+                        if (r.onerror) r.onerror({ error: data.error });
+                        if (data.error === 'unavailable' && r.onend) r.onend();
+                        return;
+                      }
+                      var item = { 0: { transcript: data.text, confidence: 0.9 }, isFinal: true, length: 1 };
+                      var ev = { resultIndex: 0, results: { 0: item, length: 1 } };
+                      if (r.onresult) r.onresult(ev);
+                      if (!r.continuous && r.onend) r.onend();
+                    };
+                    window.__nsrPartial = function(text){
+                      var r = window.__nsrRec;
+                      if (!r || !r.onresult) return;
+                      var item = { 0: { transcript: text, confidence: 0.0 }, isFinal: false, length: 1 };
+                      var ev = { resultIndex: 0, results: { 0: item, length: 1 } };
+                      r.onresult(ev);
+                    };
+                    function NativeRecognition(){
+                      this.continuous = false;
+                      this.lang = 'ru-RU';
+                      this.onresult = null;
+                      this.onerror = null;
+                      this.onend = null;
+                      this.onstart = null;
+                    }
+                    NativeRecognition.prototype.start = function(){
+                      window.__nsrRec = this;
+                      if (this.onstart) this.onstart();
+                      AndroidSpeech.start(this.continuous ? 1 : 0);
+                    };
+                    NativeRecognition.prototype.stop = function(){ AndroidSpeech.stop(); };
+                    NativeRecognition.prototype.abort = function(){ AndroidSpeech.stop(); };
+                    window.SpeechRecognition = NativeRecognition;
+                    window.webkitSpeechRecognition = NativeRecognition;
+                  })();
+              """.trimIndent()
           }
           ZEOF
 
