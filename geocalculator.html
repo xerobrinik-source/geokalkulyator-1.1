@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f6bff">
+<title>ГеоКалькулятор</title>
+<style>
+:root{--bg:#f2f4f8;--card:#fff;--tx:#1c2333;--mut:#6b7688;--acc:#2f6bff;--acc2:#eef2ff;--line:#e3e8f0;--warn:#b45309;--ok:#0a7d38}
+body.dark{--bg:#141922;--card:#1e2530;--tx:#e8ecf4;--mut:#93a0b4;--acc:#5b8cff;--acc2:#232c3c;--line:#2c3648;--warn:#f0b25a;--ok:#4cd07d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+header{position:sticky;top:0;z-index:6;background:var(--card);padding:12px 16px;display:flex;align-items:center;justify-content:space-between;box-shadow:0 1px 0 var(--line)}
+header b{font-size:20px}
+.hbtns{display:flex;gap:8px}
+.chip{border:1px solid var(--line);background:var(--bg);color:var(--tx);border-radius:12px;padding:8px 12px;font-size:16px}
+.chip.on{background:var(--acc2);border-color:var(--acc);color:var(--acc)}
+#coordsBar{position:sticky;top:52px;z-index:5;background:var(--acc2);font-size:12.5px;padding:7px 12px;display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line);color:var(--tx);white-space:nowrap;overflow:auto}
+#coordsBar .grow{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+main{padding:12px 12px 96px;max-width:720px;margin:0 auto}
+.tab{display:none}.tab.on{display:block}
+.card{background:var(--card);border-radius:14px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.07)}
+.card h3{margin:0 0 6px;font-size:17px}
+.hint{font-size:13px;color:var(--mut);margin:2px 0 6px}
+.f{margin:10px 0}
+.f label{display:block;font-size:12px;color:var(--mut);margin-bottom:4px}
+.f input,.f select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--tx);font-size:16px}
+.row{display:flex;gap:10px}.row .f{flex:1}
+.pt{border:1px dashed var(--line);border-radius:12px;padding:4px 10px 10px;margin:10px 0}
+.pt .pttitle{display:flex;justify-content:space-between;align-items:center;font-weight:600;padding-top:4px}
+.btn{width:100%;padding:13px;border:0;border-radius:12px;background:var(--acc);color:#fff;font-size:16px;font-weight:600;margin:6px 0}
+.btn.sec{background:var(--acc2);color:var(--tx)}
+.btn.mini{width:auto;padding:6px 10px;font-size:13px;margin:0;font-weight:600}
+.btn.dgr{background:transparent;color:var(--warn);border:1px solid var(--warn);width:auto;padding:6px 10px;font-size:13px;margin:0}
+.res{background:var(--acc2);border-radius:12px;padding:12px;white-space:pre-wrap;margin-top:8px;font-size:15px}
+.warn{color:var(--warn)}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);z-index:7;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;padding:8px 2px 6px;border:0;background:none;color:var(--mut);font-size:11px}
+nav button.on{color:var(--acc);font-weight:700}
+nav .ic{display:block;font-size:20px;margin-bottom:2px}
+.tag{display:inline-block;background:var(--acc2);color:var(--acc);border-radius:8px;padding:2px 8px;font-size:12px;margin:2px 4px 2px 0}
+.jr{border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:10px}
+.jr .jhead{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.jr .jpre{font-size:12px;color:var(--mut);white-space:pre-wrap;word-break:break-word;flex:1}
+.jr pre{white-space:pre-wrap;margin:6px 0 0;font:inherit}
+.bmitem{border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:10px}
+.bmitem .bmhead{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.bmitem .bmcoord{font-size:13px;color:var(--mut)}
+.bmitem .bmacts{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20;display:flex;align-items:flex-end}
+.overlay.hidden{display:none}
+.sheet{background:var(--card);width:100%;max-height:75vh;overflow:auto;border-radius:16px 16px 0 0;padding:14px}
+.sheet h3{margin-top:0}
+.pitem{padding:10px 8px;border-bottom:1px solid var(--line)}
+.pitem b{cursor:pointer}
+.pgrp{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.4px;margin:12px 0 4px}
+.mic{width:84px;height:84px;border-radius:50%;border:0;background:var(--acc2);color:var(--acc);font-size:34px;margin:8px auto;display:block}
+.mic.on{background:var(--acc);color:#fff;animation:pulse 1.2s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(47,107,255,.5)}70%{box-shadow:0 0 0 22px rgba(47,107,255,0)}100%{box-shadow:0 0 0 0 rgba(47,107,255,0)}}
+.center{text-align:center}
+.switchrow{display:flex;justify-content:space-between;align-items:center;margin:10px 0;gap:10px}
+.setv{min-width:130px}
+</style>
+</head>
+<body>
+<header><b>ГеоКалькулятор</b>
+<div class="hbtns"><button class="chip" id="coordBtn" title="Мои координаты">📍</button><button class="chip" id="themeBtn" title="Тема">🌓</button></div>
+</header>
+<div id="coordsBar" class="hidden"></div>
+<main>
+  <section id="tab-voice" class="tab">
+    <div class="card center">
+      <button class="mic" id="micBtn">🎤</button>
+      <div id="micState" class="hint">Нажмите и говорите</div>
+      <div class="hint">Команда: <b id="voiceCmd">—</b></div>
+      <button class="btn sec" id="repBtn">▶ Повторить ответ</button>
+    </div>
+    <div class="card"><h3>🗣 Голосовые команды</h3>
+      <div class="hint">Скажите одну из команд:
+      «треугольник» — решение треугольника; «прямая задача» — точка по углу и дальности; «обратная задача» — угол и дальность по точкам; «засечка» — точка с двух пунктов; «тысячные» — перевод углов; «высота» — высота объекта и превышение; «закладки» — список закладок; «повтори» — повторить ответ; «отмена» — прервать.</div>
+      <div class="hint">Числа говорите подряд, они подставятся в поля по порядку. «Семь сорок пять» — это 7.45, «пятьдесят пять тысяч» — 55000, «одиннадцать целых три» — 11.3.</div>
+    </div>
+  </section>
+  <section id="tab-tasks" class="tab">
+    <div class="card"><div id="taskChips"></div><div id="taskDesc" class="hint"></div><div id="taskForm"></div>
+      <button class="btn" id="calcBtn">OK — посчитать</button>
+      <button class="btn sec" id="newBtn">Новая задача</button>
+      <div id="taskRes"></div>
+    </div>
+  </section>
+  <section id="tab-journal" class="tab">
+    <div class="card"><h3>📒 Журнал расчётов</h3><div id="journalList"></div>
+      <button class="btn sec" id="clearBtn">Очистить весь журнал</button></div>
+  </section>
+  <section id="tab-more" class="tab">
+    <div class="card"><h3>⚙️ Настройки</h3>
+      <div class="f"><label>Система углов (все задачи)</label>
+        <select id="setUnits" class="setv"><option value="mil">Деления угломера (7.45)</option><option value="deg">Градусы (45.70°)</option></select></div>
+      <div class="switchrow"><span>Озвучивать ответы</span><input type="checkbox" id="setVoice"></div>
+      <div class="f"><label>Скорость речи</label><select id="setRate" class="setv"><option value="0.7">Медленно</option><option value="1">Обычно</option><option value="1.4">Быстро</option></select></div>
+      <div class="switchrow"><span>Показывать строку координат</span><input type="checkbox" id="setCoords"></div>
+    </div>
+    <div class="card"><h3>📍 Мои координаты (СК-42)</h3>
+      <div id="coordsCard" class="hint">Нажмите «Обновить».</div>
+      <button class="btn sec" id="geoBtn">Обновить координаты</button>
+      <div class="f"><label>Полярные координаты: исходный пункт</label><select id="polarSel"></select></div>
+      <div id="polarOut" class="res hidden"></div>
+    </div>
+    <div class="card"><h3>📌 Закладки пунктов</h3><div id="bmList"></div>
+      <button class="btn sec" id="bmAddBtn">＋ Добавить закладку</button></div>
+    <div class="card"><h3>ℹ️ О приложении</h3>
+      <div class="hint">Все задачи решаются в сетке СК-42 (проекция Гаусса — Крюгера, эллипсоид Красовского). Углы — дирекционные. Координаты с GPS пересчитываются из WGS-84 по 3-параметрическому сдвигу (ГОСТ Р 51794-2008), точность пересчёта — единицы метров.</div>
+      <div class="hint">Высота от GPS — геодезическая (от эллипсоида); для точных Балтийских высот сверьте значение с репером или отметкой на карте.</div>
+      <div class="hint">Данные хранятся только на вашем устройстве.</div>
+    </div>
+  </section>
+</main>
+<nav>
+  <button data-tab="voice"><span class="ic">🎤</span>Голос</button>
+  <button data-tab="tasks"><span class="ic">📐</span>Задачи</button>
+  <button data-tab="journal"><span class="ic">📒</span>Журнал</button>
+  <button data-tab="more"><span class="ic">⚙️</span>Ещё</button>
+</nav>
+<div id="picker" class="overlay hidden"><div class="sheet" id="pickerBody"></div></div>
+<script>
+'use strict';
+/* ================= Хранилище ================= */
+const LS={
+  get(k,d){try{const v=localStorage.getItem('gc_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},
+  set(k,v){try{localStorage.setItem('gc_'+k,JSON.stringify(v))}catch(e){}}
+};
+const hasDoc=(typeof document!=='undefined');
+let S=Object.assign({units:'mil',voice:true,rate:1,showCoords:true,dark:false},LS.get('settings',{}));
+const saveS=()=>LS.set('settings',S);
+let bookmarks=LS.get('bookmarks',[]);
+let journal=LS.get('journal',[]);
+let curTask=LS.get('curTask','tri');
+let curVals=LS.get('vals_'+curTask,{});
+let curResult=null;   /* {html,voice} последнего расчёта */
+let editingBm=null;
+let fieldSeq=[];      /* [{id,type}] для голосового ввода */
+
+/* ================= Углы ================= */
+const milToDeg=m=>m*0.06;                 /* 6000 делений в окружности */
+function milStr(deg){
+  let mils=Math.round(deg/0.06);
+  mils=((mils%6000)+6000)%6000;
+  const big=Math.floor(mils/100),rest=mils-big*100;
+  return big+'-'+String(rest).padStart(2,'0');
+}
+function parseAngle(str){
+  if(str==null)return NaN;
+  str=String(str).trim().replace(',','.');
+  if(!str)return NaN;
+  const dash=str.match(/^(\d+)[-–](\d{1,3})$/);        /* 7-45 — деления всегда */
+  if(dash)return milToDeg(parseInt(dash[1])*100+parseInt(dash[2]));
+  if(S.units==='deg'){const v=parseFloat(str);return isNaN(v)?NaN:v;}
+  const dot=str.match(/^(\d{1,3})\.(\d{1,2})$/);      /* 7.45 -> 745 дел */
+  if(dot)return milToDeg(parseInt(dot[1])*100+parseInt(dot[2]));
+  if(/^\d+$/.test(str))return milToDeg(parseInt(str)); /* 745 -> 745 дел */
+  const v=parseFloat(str);
+  return isNaN(v)?NaN:milToDeg(v*100);
+}
+function fmtAngle(deg,dec){
+  dec=(dec==null)?2:dec;
+  if(S.units==='mil')return milStr(deg)+' ('+deg.toFixed(dec)+'°)';
+  return deg.toFixed(dec)+'°';
+}
+const D2R=Math.PI/180,R2D=180/Math.PI;
+const num=s=>{const v=parseFloat(String(s==null?'':s).trim().replace(',','.'));return isNaN(v)?NaN:v};
+const fmtM=v=>isFinite(v)?(+v.toFixed(3)).toLocaleString('ru-RU'):'—';
+const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+
+/* ================= СК-42 (WGS-84 -> Красовский -> Гаусс-Крюгер) ================= */
+const EL_WGS={a:6378137,f:1/298.257223563};
+const EL_KRAS={a:6378245,f:1/298.3};
+function geodToEcef(B,L,H,el){
+  const e2=el.f*(2-el.f),N=el.a/Math.sqrt(1-e2*Math.sin(B)**2);
+  return[(N+H)*Math.cos(B)*Math.cos(L),(N+H)*Math.cos(B)*Math.sin(L),N*(1-e2)*Math.sin(B)+H*Math.sin(B)];
+}
+function ecefToGeodetic(X,Y,Z,el){
+  const e2=el.f*(2-el.f);
+  const L=Math.atan2(Y,X),p=Math.hypot(X,Y);
+  let B=Math.atan2(Z,p*(1-e2));
+  for(let i=0;i<6;i++){
+    const N=el.a/Math.sqrt(1-e2*Math.sin(B)**2);
+    const H=p/Math.cos(B)-N;
+    B=Math.atan2(Z,p*(1-e2*N/(N+H)));
+  }
+  const N=el.a/Math.sqrt(1-e2*Math.sin(B)**2);
+  const H=p/Math.cos(B)-N;
+  return[B,L,H];
+}
+function wgsToSK42(B,L,H){
+  let[x,y,z]=geodToEcef(B,L,H,EL_WGS);
+  [x,y,z]=[x-23.57,y+140.95,z+79.8];   /* WGS-84 -> СК-42, ГОСТ Р 51794-2008 (через ПЗ-90.02) */
+  return ecefToGeodetic(x,y,z,EL_KRAS);
+}
+function gkXY(B,L){  /* проекция Гаусса-Крюгера на эллипсоиде Красовского */
+  const a=6378245,f=1/298.3,e2=f*(2-f);
+  const zone=Math.floor(L*R2D/6)+1;
+  const L0=(zone*6-3)*D2R;
+  const l=L-L0;
+  const sB=Math.sin(B),cB=Math.cos(B),tB=Math.tan(B);
+  const N=a/Math.sqrt(1-e2*sB*sB);
+  const eta2=e2/(1-e2)*cB*cB;
+  const e=Math.sqrt(e2);
+  const M=a*((1-e2/4-3*e2**2/64-5*e2**3/256)*B
+    -(3*e2/8+3*e2**2/32+45*e2**3/1024)*Math.sin(2*B)
+    +(15*e2**2/256+45*e2**3/1024)*Math.sin(4*B)
+    -(35*e2**3/3072)*Math.sin(6*B));
+  const c2=cB*cB;
+  const X=M+N*sB*cB*l*l/2*(1+l*l*c2*(5-tB*tB+9*eta2+4*eta2*eta2)/12+l**4*c2*(61-58*tB*tB+tB**4)/360);
+  const Y=N*l*cB*(1+l*l*c2*(1-tB*tB+eta2)/6+l**4*c2*(5-18*tB*tB+tB**4+14*eta2-58*tB*tB*eta2)/120);
+  return{zone,X:X,Y:zone*1e6+500000+Y};
+}
+let myPos=null,myPosErr='';
+function geoUpdate(cb){
+  if(typeof navigator==='undefined'||!navigator.geolocation){myPosErr='Геолокация недоступна';if(hasDoc)renderCoordsBar();if(cb)cb();return;}
+  navigator.geolocation.getCurrentPosition(p=>{
+    const bW=p.coords.latitude*D2R,lW=p.coords.longitude*D2R,hW=(p.coords.altitude!=null?p.coords.altitude:0);
+    const[bk,lk,hk]=wgsToSK42(bW,lW,hW);
+    const g=gkXY(bk,lk);
+    myPos={sk:{X:g.X,Y:g.Y,h:hk,zone:g.zone},wgs:{B:p.coords.latitude,L:p.coords.longitude,H:hW},acc:p.coords.accuracy,ts:Date.now()};
+    myPosErr='';if(hasDoc){renderCoordsBar();renderCoordsCard();}
+    if(cb)cb();
+  },err=>{myPosErr=err.message||'Ошибка геолокации';if(hasDoc){renderCoordsBar();renderCoordsCard();}if(cb)cb();},
+  {enableHighAccuracy:true,maximumAge:30000,timeout:15000});
+}
+function polarTo(skFrom,skTo){
+  const dx=skTo.X-skFrom.X,dy=skTo.Y-skFrom.Y;
+  const d=Math.hypot(dx,dy);
+  let a=Math.atan2(dy,dx)*R2D;if(a<0)a+=360;
+  return{d:d,a:a};
+}
+
+/* ================= Закладки ================= */
+function bmGroups(){const g={};bookmarks.forEach(b=>{(b.group||'Общие') in g||(g[b.group||'Общие']=[]);g[b.group||'Общие'].push(b);});return g;}
+function findBm(id){return bookmarks.find(b=>b.id===id);}
+function renderBookmarks(){
+  if(!hasDoc)return;
+  const el=document.getElementById('bmList');
+  if(!bookmarks.length){el.innerHTML='<div class="hint">Закладок пока нет. Добавьте первую — она будет доступна во всех задачах кнопкой 📌.</div>';return;}
+  let h='';
+  Object.keys(bmGroups()).sort().forEach(g=>{
+    h+='<div class="pgrp">'+esc(g)+'</div>';
+    bmGroups()[g].forEach(b=>{
+      h+='<div class="bmitem"><div class="bmhead"><b>'+esc(b.name)+'</b><span class="bmcoord">'+esc(b.x)+' · '+esc(b.y)+(b.h?' · h='+esc(b.h):'')+' м</span></div>'
+        +'<div class="bmacts">'
+        +'<button class="btn mini sec" data-bmact="ins" data-id="'+b.id+'">➜ В задачу</button>'
+        +'<button class="btn mini sec" data-bmact="my" data-id="'+b.id+'">🧭 Полярные от меня</button>'
+        +'<button class="btn mini sec" data-bmact="edit" data-id="'+b.id+'">✎</button>'
+        +'<button class="btn dgr" data-bmact="del" data-id="'+b.id+'">🗑</button>'
+        +'</div></div>';
+    });
+  });
+  el.innerHTML=h;
+}
+function fillPoint(pref,b){
+  if(!curVals)return;
+  curVals[pref+'X']=String(b.x);curVals[pref+'Y']=String(b.y);
+  if(b.h&&curVals[pref+'H']!==undefined)curVals[pref+'H']=String(b.h);
+  LS.set('vals_'+curTask,curVals);renderTask();
+}
+function openPicker(pref){
+  const g=bmGroups();let h='<h3>Выберите пункт</h3>';
+  if(!bookmarks.length)h+='<div class="hint">Закладок нет. Добавьте их во вкладке «Ещё».</div>';
+  Object.keys(g).sort().forEach(gr=>{
+    h+='<div class="pgrp">'+esc(gr)+'</div>';
+    g[gr].forEach(b=>{h+='<div class="pitem" data-pick="'+b.id+'" data-pref="'+pref+'"><b>'+esc(b.name)+'</b> — '+esc(b.x)+', '+esc(b.y)+(b.h?' (h='+esc(b.h)+')':'')+'</div>';});
+  });
+  h+='<button class="btn sec" id="pickClose">Закрыть</button>';
+  const ov=document.getElementById('picker');
+  document.getElementById('pickerBody').innerHTML=h;
+  ov.classList.remove('hidden');
+  document.getElementById('pickClose').onclick=()=>ov.classList.add('hidden');
+}
+function bmEditForm(b){
+  const v=b||{name:'',group:'',x:'',y:'',h:''};
+  return '<h3>'+(b?'Изменить закладку':'Новая закладка')+'</h3>'
+    +'<div class="f"><label>Имя пункта</label><input id="bmName" value="'+esc(v.name)+'" placeholder="Например: ОП-2, перекрёсток"></div>'
+    +'<div class="f"><label>Группа</label><input id="bmGroup" value="'+esc(v.group||'')+'" list="bmgrs" placeholder="Например: Вехи маршрута, РП"><datalist id="bmgrs">'
+    +Object.keys(bmGroups()).map(g=>'<option value="'+esc(g)+'">').join('')+'</datalist></div>'
+    +'<div class="row"><div class="f"><label>X (м)</label><input id="bmX" inputmode="decimal" value="'+esc(v.x)+'"></div>'
+    +'<div class="f"><label>Y (м)</label><input id="bmY" inputmode="decimal" value="'+esc(v.y)+'"></div>'
+    +'<div class="f"><label>h (м)</label><input id="bmH" inputmode="decimal" value="'+esc(v.h)+'"></div></div>'
+    +'<button class="btn" id="bmSave">Сохранить</button>'
+    +'<button class="btn sec" id="bmCancel">Отмена</button>';
+}
+function bmSaveFromForm(){
+  const name=document.getElementById('bmName').value.trim()||'Пункт';
+  const group=document.getElementById('bmGroup').value.trim()||'Общие';
+  const x=num(document.getElementById('bmX').value),y=num(document.getElementById('bmY').value);
+  if(!isFinite(x)||!isFinite(y)){document.getElementById('bmName').focus();return;}
+  const h=num(document.getElementById('bmH').value);
+  if(editingBm){Object.assign(editingBm,{name:name,group:group,x:x,y:y,h:isFinite(h)?h:null});}
+  else bookmarks.push({id:Date.now(),name:name,group:group,x:x,y:y,h:isFinite(h)?h:null});
+  LS.set('bookmarks',bookmarks);editingBm=null;closeSheet();renderBookmarks();fillPolarSelect();
+}
+function closeSheet(){document.getElementById('picker').classList.add('hidden');}
+
+/* ================= Задачи ================= */
+const TASKS={
+  tri:{name:'Треугольник',desc:'Три режима: три стороны; две стороны и угол между ними; сторона и два угла.'},
+  dir:{name:'Прямая задача',desc:'По точке, дирекционному углу и дальности находим координаты второй точки.'},
+  inv:{name:'Обратная задача',desc:'По двум точкам находим дирекционный угол и дальность.'},
+  sec:{name:'Засечка',desc:'Пункт P определяем по двум исходным пунктам и дирекционным углам на него.'},
+  mil:{name:'Тысячные',desc:'Перевод делений угломера и градусов.'},
+  hgt:{name:'Высоты',desc:'Высота объекта по формуле тысячных (с 5% поправкой) и превышение.'}
+};
+const UL_ANG={mil:'дел.',deg:'°'};
+function numField(id,label,val){return '<div class="f"><label>'+label+'</label><input id="'+id+'" inputmode="decimal" value="'+(val==null?'':esc(val))+'"></div>';}
+function angField(id,label,val){return '<div class="f"><label class="anglbl" data-mil="'+esc(label)+' (7.45)" data-deg="'+esc(label)+' (°)">'+esc(label)+' ('+UL_ANG[S.units]+')</label><input id="'+id+'" inputmode="decimal" value="'+(val==null?'':esc(val))+'"></div>';}
+function selField(id,label,opts,val){
+  let h='<div class="f"><label>'+label+'</label><select id="'+id+'">';
+  opts.forEach(o=>{h+='<option value="'+o[0]+'"'+(String(val)===o[0]?' selected':'')+'>'+esc(o[1])+'</option>';});
+  return h+'</select></div>';
+}
+function ptGroup(pref,title){
+  return '<div class="pt"><div class="pttitle"><span>'+title+'</span><button class="btn mini sec" data-pickpt="'+pref+'">📌 Вставить</button></div>'
+    +'<div class="row">'+numField(pref+'X','X (м)',curVals[pref+'X'])+numField(pref+'Y','Y (м)',curVals[pref+'Y'])+'</div></div>';
+}
+function renderTask(){
+  const t=curTask;
+  document.getElementById('taskChips').innerHTML=Object.keys(TASKS).map(k=>'<span class="tag'+(k===t?' tagon':'')+'" data-task="'+k+'" style="cursor:pointer;'+(k===t?'background:var(--acc);color:#fff;':'')+'">'+TASKS[k].name+'</span>').join('');
+  document.getElementById('taskDesc').textContent=TASKS[t].desc;
+  document.querySelectorAll('#taskChips .tag').forEach(el=>el.onclick=()=>{curTask=el.dataset.task;curVals=LS.get('vals_'+curTask,{});LS.set('curTask',curTask);renderTask();});
+  fieldSeq=[];
+  let h='<div class="hint">Все расстояния и координаты — в метрах. Углы — дирекционные: '+(S.units==='mil'?'в делениях угломера, например 7.45':'в градусах, например 45.7')+'.</div>';
+  const V=curVals;
+  if(t==='tri'){
+    h+=selField('tMode','Режим',[['sss','Три стороны'],['sas','Две стороны и угол между ними'],['asa','Сторона и два угла']],V.tMode||'sss');
+    if((V.tMode||'sss')==='sss'){h+='<div class="row">'+numField('a','Сторона a (м)',V.a)+numField('b','Сторона b (м)',V.b)+'</div>'+numField('c','Сторона c (м)',V.c);fieldSeq=[{id:'a',t:'n'},{id:'b',t:'n'},{id:'c',t:'n'}];}
+    else if(V.tMode==='sas'){h+='<div class="row">'+numField('a','Сторона a (м)',V.a)+numField('b','Сторона b (м)',V.b)+'</div>'+angField('angC','Угол C между a и b',V.angC);fieldSeq=[{id:'a',t:'n'},{id:'b',t:'n'},{id:'angC',t:'a'}];}
+    else{h+=numField('c','Сторона c (м)',V.c)+'<div class="row">'+angField('angA','Угол A',V.angA)+angField('angB','Угол B',V.angB)+'</div>';fieldSeq=[{id:'c',t:'n'},{id:'angA',t:'a'},{id:'angB',t:'a'}];}
+  }
+  if(t==='dir'){
+    h+=ptGroup('A','Пункт A');
+    h+='<div class="row">'+numField('d','Дальность (м)',V.d)+angField('ang','Дир. угол с A',V.ang)+'</div>';
+    fieldSeq=[{id:'AX',t:'n'},{id:'AY',t:'n'},{id:'d',t:'n'},{id:'ang',t:'a'}];
+  }
+  if(t==='inv'){
+    h+=ptGroup('A','Пункт A')+ptGroup('B','Пункт B');
+    fieldSeq=[{id:'AX',t:'n'},{id:'AY',t:'n'},{id:'BX',t:'n'},{id:'BY',t:'n'}];
+  }
+  if(t==='sec'){
+    h+='<div class="pt"><div class="pttitle"><span>Пункт A</span><button class="btn mini sec" data-pickpt="A">📌 Вставить</button></div>'
+      +'<div class="row">'+numField('AX','XA (м)',V.AX)+numField('AY','YA (м)',V.AY)+'</div>'
+      +angField('angA','Дир. угол с A на P',V.angA)+'</div>';
+    h+='<div class="pt"><div class="pttitle"><span>Пункт B</span><button class="btn mini sec" data-pickpt="B">📌 Вставить</button></div>'
+      +'<div class="row">'+numField('BX','XB (м)',V.BX)+numField('BY','YB (м)',V.BY)+'</div>'
+      +angField('angB','Дир. угол с B на P',V.angB)+'</div>';
+    fieldSeq=[{id:'AX',t:'n'},{id:'AY',t:'n'},{id:'angA',t:'a'},{id:'BX',t:'n'},{id:'BY',t:'n'},{id:'angB',t:'a'}];
+  }
+  if(t==='mil'){
+    h+=selField('mMode','Перевести',[['m2d','Деления → градусы'],['d2m','Градусы → деления']],V.mMode||'m2d');
+    h+=numField('mVal','Значение'+((V.mMode||'m2d')==='m2d'?' (например 7.45 или 30-00)':' (например 45.7)'),V.mVal);
+    fieldSeq=[{id:'mVal',t:'n'}];
+  }
+  if(t==='hgt'){
+    h+=selField('hMode','Способ',[['dist','Дальность и угол известны'],['size','Известен размер предмета']],V.hMode||'dist');
+    if((V.hMode||'dist')==='dist'){
+      h+='<div class="row">'+numField('hD','Дальность Д (м)',V.hD)+angField('hA','Угол на объект',V.hA)+'</div>';
+      fieldSeq=[{id:'hD',t:'n'},{id:'hA',t:'a'}];
+    }else{
+      h+='<div class="row">'+numField('hS','Размер предмета (м)',V.hS)+angField('hA','Угол на предмет',V.hA)+'</div>'
+        +angField('hA2','Угол на объект (если другой)',V.hA2);
+      fieldSeq=[{id:'hS',t:'n'},{id:'hA',t:'a'},{id:'hA2',t:'a'}];
+    }
+    h+=numField('hH','Своя высота — отметка вашей точки (м)',V.hH);
+    fieldSeq.push({id:'hH',t:'n'});
+    h+='<div class="hint">В = Д × У / 1000; при углах больше 3-00 вводится поправка +5% (коэффициент 1,05). Превышение = высота объекта − своя высота.</div>';
+  }
+  document.getElementById('taskForm').innerHTML=h;
+  document.getElementById('taskForm').querySelectorAll('input,select').forEach(el=>{el.addEventListener('input',()=>{curVals[el.id]=el.value;LS.set('vals_'+curTask,curVals);});});
+  document.querySelectorAll('[data-pickpt]').forEach(el=>el.onclick=()=>openPicker(el.dataset.pickpt));
+  const saved=LS.get('res_'+t,null);
+  document.getElementById('taskRes').innerHTML=saved?saved.html:'';
+  curResult=saved;
+}
+function fillInputs(v){
+  Object.keys(v).forEach(id=>{const el=document.getElementById(id);if(el)el.value=v[id];});
+}
+/* --- решения --- */
+function solveTri(v){
+  const mode=v.tMode||'sss';
+  const A=v=>parseAngle(v);
+  const n=v=>num(v);
+  let a,b,c,angA,angB,angC;
+  if(mode==='sss'){
+    a=n(v.a);b=n(v.b);c=n(v.c);
+    if(!(a>0&&b>0&&c>0))return{err:'Заполните все три стороны.'};
+    if(a+b<=c||a+c<=b||b+c<=a)return{err:'Такого треугольника не существует: одна сторона больше суммы двух других.'};
+    angC=Math.acos((a*a+b*b-c*c)/(2*a*b))*R2D;
+    angA=Math.acos((b*b+c*c-a*a)/(2*b*c))*R2D;
+    angB=180-angA-angC;
+  }else if(mode==='sas'){
+    a=n(v.a);b=n(v.b);angC=A(v.angC);
+    if(!(a>0&&b>0)||isNaN(angC)||angC<=0||angC>=180)return{err:'Проверьте стороны и угол (0–180°).'};
+    c=Math.sqrt(a*a+b*b-2*a*b*Math.cos(angC*D2R));
+    angA=Math.asin(a*Math.sin(angC*D2R)/c)*R2D;
+    angB=180-angA-angC;
+  }else{
+    c=n(v.c);angA=A(v.angA);angB=A(v.angB);
+    if(!(c>0)||isNaN(angA)||isNaN(angB)||angA<=0||angB<=0||angA+angB>=180)return{err:'Проверьте сторону и углы: сумма двух углов должна быть меньше 180°.'};
+    angC=180-angA-angB;
+    a=c*Math.sin(angA*D2R)/Math.sin(angC*D2R);
+    b=c*Math.sin(angB*D2R)/Math.sin(angC*D2R);
+  }
+  const P=a+b+c,Sq=a*b*Math.sin(angC*D2R)/2;
+  const txt='Треугольник:\nСтороны: a = '+fmtM(a)+' м;  b = '+fmtM(b)+' м;  c = '+fmtM(c)+' м\n'
+    +'Углы: A = '+fmtAngle(angA)+';  B = '+fmtAngle(angB)+';  C = '+fmtAngle(angC)+'\n'
+    +'Периметр: '+fmtM(P)+' м\nПлощадь: '+fmtM(Sq)+' кв. м';
+  return{ok:true,html:txt,voice:txt};
+}
+function solveDir(v){
+  const X1=num(v.AX),Y1=num(v.AY),d=num(v.d),a=parseAngle(v.ang);
+  if(!isFinite(X1)||!isFinite(Y1)||!(d>0)||isNaN(a))return{err:'Заполните X, Y пункта A, дальность и дирекционный угол.'};
+  const X2=X1+d*Math.cos(a*D2R),Y2=Y1+d*Math.sin(a*D2R);
+  const txt='Прямая задача:\nX₂ = '+fmtM(X2)+' м\nY₂ = '+fmtM(Y2)+' м\n(из X₁ '+fmtM(X1)+', Y₁ '+fmtM(Y1)+', Д '+fmtM(d)+' м, '+fmtAngle(a)+')';
+  return{ok:true,html:txt,voice:'X два '+fmtM(X2)+', Y два '+fmtM(Y2)};
+}
+function solveInv(v){
+  const X1=num(v.AX),Y1=num(v.AY),X2=num(v.BX),Y2=num(v.BY);
+  if(![X1,Y1,X2,Y2].every(isFinite))return{err:'Заполните координаты обоих пунктов.'};
+  const dx=X2-X1,dy=Y2-Y1,d=Math.hypot(dx,dy);
+  if(d===0)return{err:'Точки совпадают — угла и дальности нет.'};
+  let a=Math.atan2(dy,dx)*R2D;if(a<0)a+=360;
+  let ab=a+180;if(ab>=360)ab-=360;
+  const txt='Обратная задача:\nДальность: '+fmtM(d)+' м\nДир. угол: '+fmtAngle(a)+'\nОбратный дир. угол: '+fmtAngle(ab);
+  return{ok:true,html:txt,voice:'Дальность '+fmtM(d)+' метров, угол '+milStr(a)};
+}
+function solveSec(v){
+  const XA=num(v.AX),YA=num(v.AY),XB=num(v.BX),YB=num(v.BY);
+  const a1=parseAngle(v.angA),a2=parseAngle(v.angB);
+  if(![XA,YA,XB,YB].every(isFinite)||isNaN(a1)||isNaN(a2))return{err:'Заполните координаты пунктов и дирекционные углы.'};
+  const dAB=Math.hypot(XB-XA,YB-YA);
+  if(dAB===0)return{err:'Исходные пункты совпадают — засечка невозможна.'};
+  const u={x:Math.cos(a1*D2R),y:Math.sin(a1*D2R)},w={x:Math.cos(a2*D2R),y:Math.sin(a2*D2R)};
+  const cross=u.x*w.y-u.y*w.x;
+  if(Math.abs(cross)<1e-10)return{err:'Направления параллельны (или противоположны) — засечка не решается.'};
+  const t=((XB-XA)*w.y-(YB-YA)*w.x)/cross;
+  const s=((XB-XA)*u.y-(YB-YA)*u.x)/cross;
+  const X=XA+t*u.x,Y=YA+t*u.y;
+  let warn='';
+  if(t<0||s<0)warn+='Пункт P лежит позади исходного пункта — проверьте углы. ';
+  const pa=polarTo({X:X,Y:Y},{X:XA,Y:YA}).a,pb=polarTo({X:X,Y:Y},{X:XB,Y:YB}).a;
+  let dp=Math.abs(pa-pb);if(dp>180)dp=360-dp;
+  if(dp<30||dp>150)warn+='Угол при пункте P составляет '+fmtAngle(dp)+' — засечка ненадёжна (желательно 30–150°).';
+  if(Math.hypot(X-XA,Y-YA)<1)warn+='P практически совпал с пунктом A. ';
+  const txt='Засечка:\nКоординаты пункта P:\nX = '+fmtM(X)+' м\nY = '+fmtM(Y)+' м\nДальность от A: '+fmtM(Math.hypot(X-XA,Y-YA))+' м; от B: '+fmtM(Math.hypot(X-XB,Y-YB))+' м\nУгол при P: '+fmtAngle(dp)+(warn?'\n⚠ '+warn:'');
+  return{ok:true,html:txt,voice:'X '+fmtM(X)+', Y '+fmtM(Y),warn:warn};
+}
+function solveMil(v){
+  const mode=v.mMode||'m2d',val=String(v.mVal==null?'':v.mVal).trim();
+  if(!val)return{err:'Введите значение.'};
+  if(mode==='m2d'){
+    const clean=val.replace('−','-');
+    const m=clean.match(/^(\d+)[-–](\d{1,3})$/);
+    let dels;
+    if(m)dels=parseInt(m[1])*100+parseInt(m[2]);
+    else{const dot=clean.match(/^(\d{1,3})(?:\.(\d{1,2}))?$/);if(dot)dels=parseInt(dot[1])*100+(dot[2]?parseInt(dot[2]):0);else{const p=parseFloat(clean);if(isNaN(p))return{err:'Не понял значение.'};dels=p;}}
+    const deg=dels*0.06;
+    const txt='Тысячные:\n'+val+' = '+fmtAngle(deg,3);
+    return{ok:true,html:txt,voice:milStr(deg)+' градусов '+deg.toFixed(1)};
+  }else{
+    const deg=parseFloat(val.replace(',','.'));
+    if(isNaN(deg))return{err:'Введите градусы числом.'};
+    const txt='Тысячные:\n'+deg+'° = '+fmtAngle(deg,3);
+    return{ok:true,html:txt,voice:milStr(deg)};
+  }
+}
+function solveHgt(v){
+  const mode=v.hMode||'dist';
+  const Hmy=num(v.hH);
+  let D=null,Bobj;
+  if(mode==='dist'){
+    D=num(v.hD);const ang=parseAngle(v.hA);
+    if(!(D>0)||isNaN(ang))return{err:'Заполните дальность и угол на объект.'};
+    if(S.units==='mil'){
+      const dels=ang/0.06;
+      const B1=D*dels/1000,B2=B1*1.05;
+      Bobj=B2;
+      let txt='Высоты:\nВысота объекта (по формуле тысячных): '+fmtM(B1)+' м\nС поправкой +5%: '+fmtM(B2)+' м';
+      if(isFinite(Hmy)){const pr=B2-Hmy;txt+='\nПревышение относительно вашей точки: '+fmtM(pr)+' м\nОтметка объекта: '+fmtM(Hmy+pr)+' м';}
+      txt+='\nДальность: '+fmtM(D)+' м; угол: '+fmtAngle(ang);
+      if(dels>300)txt+='\n⚠ Угол больше 3-00 — поправка обязательна.';
+      return{ok:true,html:txt,voice:'Высота объекта '+fmtM(B2)+' метров'};
+    }else{
+      Bobj=D*Math.tan(ang*D2R);
+      let txt='Высоты:\nВысота объекта: '+fmtM(Bobj)+' м';
+      if(isFinite(Hmy)){const pr=Bobj-Hmy;txt+='\nПревышение относительно вашей точки: '+fmtM(pr)+' м\nОтметка объекта: '+fmtM(Hmy+pr)+' м';}
+      txt+='\nДальность: '+fmtM(D)+' м; угол: '+fmtAngle(ang);
+      return{ok:true,html:txt,voice:'Высота объекта '+fmtM(Bobj)+' метров'};
+    }
+  }else{
+    const size=num(v.hS);const ang=parseAngle(v.hA);
+    const ang2raw=String(v.hA2==null?'':v.hA2).trim();
+    const hasA2=ang2raw!==''&&isFinite(parseAngle(ang2raw));
+    const ang2=hasA2?parseAngle(ang2raw):NaN;
+    if(!(size>0)||isNaN(ang))return{err:'Заполните размер предмета и угол на него.'};
+    let D1,D2;
+    if(S.units==='mil'){
+      const dels=ang/0.06;
+      D1=size*1000/dels;D2=D1*0.95;      /* поправка −5% на дальность */
+    }else{
+      D1=D2=size/Math.tan(ang*D2R);
+    }
+    if(hasA2){
+      if(S.units==='mil'){const dels2=ang2/0.06;Bobj=D2*dels2/1000*1.05;}
+      else Bobj=D2*Math.tan(ang2*D2R);
+    }else Bobj=size;
+    let txt='Высоты (по известному размеру):\nДальность: по формуле '+fmtM(D1)+' м, с поправкой −5%: '+fmtM(D2)+' м';
+    txt+='\nВысота объекта: '+fmtM(Bobj)+' м';
+    if(isFinite(Hmy)){const pr=Bobj-Hmy;txt+='\nПревышение относительно вашей точки: '+fmtM(pr)+' м\nОтметка объекта: '+fmtM(Hmy+pr)+' м';}
+    txt+='\nУглы: на предмет '+fmtAngle(ang)+(hasA2?', на объект '+fmtAngle(ang2):'');
+    return{ok:true,html:txt,voice:'Высота объекта '+fmtM(Bobj)+' метров'};
+  }
+}
+const SOLVE={tri:solveTri,dir:solveDir,inv:solveInv,sec:solveSec,mil:solveMil,hgt:solveHgt};
+function calcTask(){
+  const r=SOLVE[curTask](curVals);
+  if(r.err){document.getElementById('taskRes').innerHTML='<div class="res warn">'+esc(r.err)+'</div>';curResult=null;return;}
+  curResult=r;LS.set('res_'+curTask,{html:'<div class="res">'+esc(r.html)+'</div>'});
+  document.getElementById('taskRes').innerHTML='<div class="res">'+esc(r.html)+'</div>';
+  addJournal(r.html);speak(r.voice||r.html);
+}
+
+/* ================= Журнал ================= */
+function addJournal(text){
+  journal.unshift({id:Date.now(),task:curTask,name:TASKS[curTask].name,pre:text.split('\n').slice(0,2).join(' '),text:text,vals:Object.assign({},curVals)});
+  if(journal.length>100)journal.length=100;
+  LS.set('journal',journal);renderJournal();
+}
+function renderJournal(){
+  const el=document.getElementById('journalList');
+  if(!journal.length){el.innerHTML='<div class="hint">Журнал пуст.</div>';return;}
+  el.innerHTML=journal.map(e=>'<div class="jr"><div class="jhead"><div class="jpre">'+esc(e.pre)+'</div><div style="display:flex;gap:6px;flex-shrink:0">'
+    +'<button class="btn mini sec" data-jact="open" data-id="'+e.id+'">Открыть</button>'
+    +'<button class="btn dgr" data-jact="del" data-id="'+e.id+'">✕</button></div></div>'
+    +'<div class="hint">'+esc(e.name)+'</div></div>').join('');
+  el.querySelectorAll('[data-jact]').forEach(b=>b.onclick=()=>{
+    const id=+b.dataset.id;
+    if(b.dataset.jact==='del'){journal=journal.filter(e=>e.id!==id);LS.set('journal',journal);renderJournal();}
+    else{const e=journal.find(x=>x.id===id);if(e){curTask=e.task;LS.set('curTask',curTask);curVals=Object.assign({},e.vals);LS.set('vals_'+curTask,curVals);LS.set('res_'+curTask,{html:'<div class="res">'+esc(e.text)+'</div>'});showTab('tasks');renderTask();}}
+  });
+}
+
+/* ================= Голос ================= */
+let rec=null,recOn=false;
+const NUMW={'ноль':0,'нуль':0,'один':1,'одна':1,'раз':1,'два':2,'две':2,'три':3,'четыре':4,'пять':5,'шесть':6,'семь':7,'восемь':8,'девять':9,'десять':10,'одиннадцать':11,'двенадцать':12,'тринадцать':13,'четырнадцать':14,'четырнадцать':14,'пятнадцать':15,'шестнадцать':16,'семнадцать':17,'восемнадцать':18,'девятнадцать':19,'двадцать':20,'тридцать':30,'сорок':40,'пятьдесят':50,'шестьдесят':60,'семьдесят':70,'восемьдесят':80,'девяносто':90};
+const HUNDW={'сто':100,'двести':200,'триста':300,'четыреста':400,'пятьсот':500,'шестьсот':600,'семьсот':700,'восемьсот':800,'девятьсот':900};
+function wordsToNumbers(text){
+  const w=text.toLowerCase().replace(/ё/g,'е').split(/[\s,!.?—-]+/).filter(Boolean);
+  const out=[];let num=null,fracNum=null,fracExp=0,intPart=0,inFrac=false;
+  const flush=()=>{if(num!=null){out.push(num);num=null;}};
+  const fracFin=()=>{
+    if(fracNum==null)out.push(intPart);
+    else{const dec=fracExp?fracNum/fracExp:(fracNum<10?fracNum/10:fracNum/100);out.push(intPart+dec);}
+    fracNum=null;fracExp=0;intPart=0;inFrac=false;
+  };
+  for(let i=0;i<w.length;i++){
+    const x=w[i];
+    if(x==='целых'||x==='целая'){flush();intPart=(out.length?out.pop():0);inFrac=true;fracNum=null;fracExp=0;continue;}
+    if(x==='десятых'||x==='десятая'){fracExp=10;fracFin();continue;}
+    if(x==='сотых'||x==='сотая'){fracExp=100;fracFin();continue;}
+    if(inFrac&&(x in NUMW||x in HUNDW)){
+      const v=x in HUNDW?HUNDW[x]:NUMW[x];
+      if(fracNum==null)fracNum=v;
+      else if(v>=20&&fracNum%100===0)fracNum+=v;
+      else if(v<10&&fracNum>=20&&fracNum%10===0)fracNum+=v;
+      else{fracFin();if(x in HUNDW)num=HUNDW[x];else if(NUMW[x]>=10&&NUMW[x]<20)num=NUMW[x];else if(NUMW[x]>=20)num=NUMW[x];else num=NUMW[x];}
+      continue;
+    }
+    if(inFrac){fracFin();}
+    if(x in HUNDW){if(num!=null)flush();num=HUNDW[x];continue;}
+    if(x==='тысяч'||x==='тысячи'||x==='тысячу'){
+      num=(num||1)*1000;
+      const nx=w[i+1];
+      if(!(nx in NUMW||nx in HUNDW))flush();
+      continue;
+    }
+    if(x in NUMW){
+      const v=NUMW[x];
+      if(v>=10&&v<20){if(num!=null)flush();num=v;}
+      else if(v>=20){if(num==null)num=v;else if(num%100===0)num+=v;else{flush();num=v;}}
+      else{
+        if(num==null)num=v;
+        else if(num>=20&&num%10===0)num+=v;
+        else if(num>=100&&num%100===0)num+=v;
+        else{flush();num=v;}
+      }
+      continue;
+    }
+    flush();
+  }
+  if(inFrac)fracFin();else flush();
+  return out;
+}
+function handleTranscript(text){
+  const t=text.toLowerCase();
+  let cmd=null;
+  if(/повтор/.test(t))cmd='repeat';
+  else if(/отмен/.test(t))cmd='cancel';
+  else if(/засеч/.test(t))cmd='sec';
+  else if(/треугольн/.test(t))cmd='tri';
+  else if(/прям/.test(t))cmd='dir';
+  else if(/обратн/.test(t))cmd='inv';
+  else if(/тысяч/.test(t))cmd='mil';
+  else if(/высот/.test(t))cmd='hgt';
+  else if(/закладк/.test(t))cmd='bookmarks';
+  else if(/журнал/.test(t))cmd='journal';
+  else if(/настройк/.test(t))cmd='more';
+  if(cmd){doCommand(cmd);return;}
+  /* числа -> поля текущей задачи */
+  const numbers=wordsToNumbers(text);
+  if(!numbers.length){speak('Не расслышала числа. Скажите команду или числа.');return;}
+  let i=0;const res={};
+  fieldSeq.forEach(f=>{
+    if(i>=numbers.length)return;
+    if(f.t==='a'&&S.units==='mil'){
+      const n=numbers[i];
+      if(n<=60&&i+1<numbers.length&&numbers[i+1]>=0&&numbers[i+1]<100&&Number.isInteger(numbers[i+1])){
+        const str=n+'.'+numbers[i+1];res[f.id]=String(parseAngle(str));i+=2;
+      }else{res[f.id]=String(parseAngle(String(n)));i+=1;}
+    }else if(f.t==='a'){
+      res[f.id]=String(numbers[i]);i+=1;
+    }else{
+      res[f.id]=String(numbers[i]);i+=1;
+    }
+  });
+  Object.assign(curVals,res);LS.set('vals_'+curTask,curVals);renderTask();
+  document.getElementById('voiceCmd').textContent='введено: '+numbers.join(', ');
+  speak('Значения подставлены. Нажмите посчитать или скажите повтори.');
+}
+function doCommand(c){
+  if(c==='repeat'){if(curResult)speak(curResult.voice||curResult.html);return;}
+  if(c==='cancel'){stopRec();return;}
+  if(c==='bookmarks'){showTab('more');return;}
+  if(c==='journal'){showTab('journal');return;}
+  if(c==='more'){showTab('more');return;}
+  curTask=c;curVals=LS.get('vals_'+curTask,{});LS.set('curTask',curTask);
+  showTab('tasks');renderTask();
+  document.getElementById('voiceCmd').textContent=TASKS[c].name;
+  speak('Задача: '+TASKS[c].name+'. Говорите значения по порядку.');
+}
+function speak(text){
+  if(!S.voice)return;
+  if(typeof speechSynthesis==='undefined')return;
+  try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='ru-RU';u.rate=+S.rate||1;speechSynthesis.speak(u);}catch(e){}
+}
+function startRec(){
+  if(typeof webkitSpeechRecognition==='undefined'&&typeof SpeechRecognition==='undefined'){setMic('Распознавание речи недоступно в этом браузере');return;}
+  const R=window.SpeechRecognition||window.webkitSpeechRecognition;
+  rec=new R();rec.lang='ru-RU';rec.interimResults=false;rec.continuous=false;
+  rec.onresult=e=>{const t=e.results[e.results.length-1][0].transcript;handleTranscript(t);};
+  rec.onend=()=>{recOn=false;document.getElementById('micBtn').classList.remove('on');setMic('Нажмите и говорите');};
+  rec.onerror=e=>{recOn=false;document.getElementById('micBtn').classList.remove('on');setMic('Ошибка: '+e.error+'. Разрешите доступ к микрофону');};
+  try{rec.start();recOn=true;document.getElementById('micBtn').classList.add('on');setMic('Слушаю…');}catch(e){setMic('Не удалось включить микрофон');}
+}
+function stopRec(){try{if(rec)rec.stop();}catch(e){}recOn=false;if(hasDoc)document.getElementById('micBtn').classList.remove('on');}
+function toggleRec(){if(recOn)stopRec();else startRec();}
+function setMic(t){const el=document.getElementById('micState');if(el)el.textContent=t;}
+
+/* ================= Навигация и экраны ================= */
+function showTab(t){
+  document.querySelectorAll('.tab').forEach(el=>el.classList.toggle('on',el.id==='tab-'+t));
+  document.querySelectorAll('nav button').forEach(el=>el.classList.toggle('on',el.dataset.tab===t));
+  if(t==='journal')renderJournal();
+  if(t==='more'){renderBookmarks();fillPolarSelect();renderCoordsCard();}
+  window.scrollTo(0,0);
+}
+function renderCoordsBar(){
+  const el=document.getElementById('coordsBar');
+  el.classList.toggle('hidden',!S.showCoords);
+  if(!S.showCoords)return;
+  if(myPos){
+    const p=myPos.sk;
+    el.innerHTML='<span>📍 СК-42, зона '+p.zone+': X '+fmtM(p.X)+' · Y '+fmtM(p.Y)+' · h ≈'+fmtM(p.h)+' м</span><span class="grow"></span><span class="tag">±'+Math.round(myPos.acc)+' м</span>';
+  }else{
+    el.innerHTML='<span>📍 '+(myPosErr?('Ошибка: '+esc(myPosErr)):'Координаты не определены')+'</span>';
+  }
+}
+function renderCoordsCard(){
+  const el=document.getElementById('coordsCard');
+  if(myPos){
+    const p=myPos.sk;
+    el.innerHTML='СК-42, зона '+p.zone+' (проекция Гаусса — Крюгера):\nX = '+fmtM(p.X)+' м\nY = '+fmtM(p.Y)+' м\nh ≈ '+fmtM(p.h)+' м\n\nWGS-84: B '+myPos.wgs.B.toFixed(6)+'°, L '+myPos.wgs.L.toFixed(6)+'°\nТочность: ±'+Math.round(myPos.acc)+' м\n(высота геодезическая; для точной Балтийской отметки сверьтесь с репером)';
+  }else{
+    el.textContent=myPosErr?('Ошибка: '+myPosErr):'Нажмите «Обновить координаты». Разрешите доступ к местоположению.';
+  }
+}
+function fillPolarSelect(){
+  const sel=document.getElementById('polarSel');
+  const prev=sel.value;
+  sel.innerHTML='<option value="">— выберите исходный пункт (закладку) —</option>'
+    +bookmarks.map(b=>'<option value="'+b.id+'">'+esc((b.group||'Общие')+' · '+b.name)+'</option>').join('');
+  if(prev)sel.value=prev;
+}
+function renderPolar(){
+  const sel=document.getElementById('polarSel'),out=document.getElementById('polarOut');
+  if(!myPos){out.classList.remove('hidden');out.classList.add('warn');out.textContent='Сначала определите свои координаты кнопкой выше.';return;}
+  const b=findBm(+sel.value);
+  if(!b){out.classList.add('hidden');return;}
+  const p=polarTo(myPos.sk,{X:b.x,Y:b.y});
+  out.classList.remove('hidden');out.classList.remove('warn');
+  out.textContent='От пункта «'+b.name+'» на вас:\nДир. угол: '+fmtAngle(p.a)+'\nДальность: '+fmtM(p.d)+' м';
+  if(b.h!=null&&isFinite(myPos.sk.h))out.textContent+='\nПревышение цели над вами: '+fmtM(b.h-myPos.sk.h)+' м';
+}
+
+/* ================= Инициализация ================= */
+if(hasDoc){
+  applyTheme();
+  document.getElementById('themeBtn').onclick=()=>{S.dark=!S.dark;saveS();applyTheme();};
+  document.getElementById('coordBtn').onclick=()=>{showTab('more');geoUpdate();};
+  document.getElementById('micBtn').onclick=toggleRec;
+  document.getElementById('repBtn').onclick=()=>{if(curResult)speak(curResult.voice||curResult.html);else speak('Ответа ещё нет');};
+  document.getElementById('calcBtn').onclick=calcTask;
+  document.getElementById('newBtn').onclick=()=>{curVals={};LS.set('vals_'+curTask,{});LS.set('res_'+curTask,null);renderTask();document.getElementById('taskRes').innerHTML='';curResult=null;};
+  document.getElementById('clearBtn').onclick=()=>{if(confirm('Очистить весь журнал?')){journal=[];LS.set('journal',journal);renderJournal();}};
+  document.getElementById('bmAddBtn').onclick=()=>{editingBm=null;document.getElementById('pickerBody').innerHTML=bmEditForm(null);document.getElementById('picker').classList.remove('hidden');bindBmForm();};
+  document.getElementById('setUnits').value=S.units;
+  document.getElementById('setUnits').onchange=e=>{S.units=e.target.value;saveS();renderTask();renderCoordsBar();};
+  document.getElementById('setVoice').checked=S.voice;
+  document.getElementById('setVoice').onchange=e=>{S.voice=e.target.checked;saveS();};
+  document.getElementById('setRate').value=String(S.rate);
+  document.getElementById('setRate').onchange=e=>{S.rate=+e.target.value;saveS();};
+  document.getElementById('setCoords').checked=S.showCoords;
+  document.getElementById('setCoords').onchange=e=>{S.showCoords=e.target.checked;saveS();renderCoordsBar();};
+  document.getElementById('geoBtn').onclick=()=>geoUpdate();
+  document.getElementById('polarSel').onchange=renderPolar;
+  document.getElementById('picker').addEventListener('click',e=>{
+    if(e.target.id==='picker')closeSheet();
+    const pi=e.target.closest('[data-pick]');
+    if(pi){const b=findBm(+pi.dataset.pick);if(b)fillPoint(pi.dataset.pref,b);closeSheet();}
+    const ba=e.target.closest('[data-bmact]');
+    if(ba){const b=findBm(+ba.dataset.id);
+      if(ba.dataset.bmact==='del'){bookmarks=bookmarks.filter(x=>x.id!==b.id);LS.set('bookmarks',bookmarks);renderBookmarks();fillPolarSelect();}
+      if(ba.dataset.bmact==='edit'){editingBm=b;document.getElementById('pickerBody').innerHTML=bmEditForm(b);document.getElementById('picker').classList.remove('hidden');bindBmForm();}
+      if(ba.dataset.bmact==='my'){if(!myPos){geoUpdate();speak('Сначала определите координаты');}else{const p=polarTo(myPos.sk,{X:b.x,Y:b.y});speak('От меня до '+b.name+': угол '+milStr(p.a)+', дальность '+fmtM(p.d));}}
+      if(ba.dataset.bmact==='ins'){showTab('tasks');openPickerDialogForInsert(b);}
+    }
+  });
+  function bindBmForm(){
+    document.getElementById('bmSave').onclick=bmSaveFromForm;
+    document.getElementById('bmCancel').onclick=closeSheet;
+  }
+  function openPickerDialogForInsert(b){  /* вставка из списка закладок: спросим, в какой пункт */
+    let h='<h3>Куда подставить «'+esc(b.name)+'»?</h3>';
+    ['A','B'].forEach(pref=>{
+      h+='<div class="pitem" data-pick="'+b.id+'" data-pref="'+pref+'"><b>'+pref+'</b> (X'+pref+', Y'+pref+(pref==='A'&&curTask==='hgt'?' + h':'')+')</div>';
+    });
+    h+='<button class="btn sec" id="pickClose">Закрыть</button>';
+    document.getElementById('pickerBody').innerHTML=h;
+    document.getElementById('picker').classList.remove('hidden');
+    document.getElementById('pickClose').onclick=closeSheet;
+    document.querySelectorAll('#pickerBody [data-pick]').forEach(el=>el.onclick=()=>{fillPoint(el.dataset.pref,b);closeSheet();});
+  }
+  document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+  renderTask();renderJournal();renderBookmarks();renderCoordsBar();
+  document.getElementById('coordsBar').classList.toggle('hidden',!S.showCoords);
+  geoUpdate();
+}
+function applyTheme(){if(hasDoc)document.body.classList.toggle('dark',S.dark);}
+</script>
+</body>
+</html>
