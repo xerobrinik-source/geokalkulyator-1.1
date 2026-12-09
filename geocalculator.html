@@ -788,8 +788,7 @@ if(hasDoc){
   geoUpdate();
 }
 function applyTheme(){if(hasDoc)document.body.classList.toggle('dark',S.dark);}
-</script>
-  /* ===== Голосовой ввод: исправление чисел и переход к полям ===== */
+/* ===== Голосовой ввод: исправление чисел и переход к полям ===== */
 function fieldWords(f){
   const id=String(f.id||'').toLowerCase();
   if(f.t==='a')return['угол','углы','угла'];
@@ -866,5 +865,6 @@ function handleTranscript(text){
   if(!rest2.length){speak('Все значения введены. Скажите: посчитать.');return;}
   speak('Принято. Следующее: '+fieldLabel(rest2[0])+'. Осталось полей: '+rest2.length);
 }
+</script>
 </body>
 </html>
