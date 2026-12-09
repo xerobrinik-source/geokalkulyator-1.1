@@ -13,7 +13,8 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
+      - name: Accept licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -167,9 +168,6 @@ jobs:
               }
           }
           ZEOF
-
-      - name: Accept licenses
-        run: yes | sdkmanager --licenses > /dev/null || true
 
       - name: Build APK
         run: gradle assembleDebug --no-daemon
