@@ -1204,6 +1204,101 @@ document.addEventListener('focusin',function(e){
     if(fieldSeq[k].id===e.target.id){v6Cursor=k;return;}
   }
 },true);
+/* ===== Голосовой ввод v10: отрицательные углы, полный диапазон ===== */
+function parseAngle(str){
+  if(str==null)return NaN;
+  str=String(str).trim().replace(',','.');
+  if(!str)return NaN;
+  const sign=/^-/.test(str)?-1:1;
+  str=str.replace(/^-/,'');
+  const dash=str.match(/^(\d{1,3})[-–](\d{1,2})$/);      /* 7-45, 60-00 */
+  if(dash)return sign*milToDeg(parseInt(dash[1])*100+parseInt(dash[2]));
+  if(S.units==='deg'){const v=parseFloat(str);return isNaN(v)?NaN:sign*v;}
+  const dot=str.match(/^(\d{1,3})\.(\d{1,2})$/);         /* 7.45, -18.99 */
+  if(dot)return sign*milToDeg(parseInt(dot[1])*100+parseInt(dot[2]));
+  if(/^\d+$/.test(str))return sign*milToDeg(parseInt(str));
+  const v=parseFloat(str);
+  return isNaN(v)?NaN:sign*milToDeg(v*100);
+}
+function v6Numbers(text){
+  let s=String(text||'').toLowerCase().replace(/ё/g,'е');
+  for(const k in V9_FIX)s=s.replace(new RegExp('\\b'+k+'\\b','g'),V9_FIX[k]);
+  s=s.replace(/(\d)[.,\s\u00A0]+000(?![\d.,])/g,'$1000');
+  let toks=s.split(/[^а-яa-z0-9]+/).filter(Boolean).filter(w=>w!=='и');
+  let ex=[];for(const w of toks)ex=ex.concat(v9SplitGlued(w));toks=ex;
+  if(!/\d/.test(s)){const w=wordsToNumbers(toks.join(' '))||[];return w.map(v=>({v:v}));}
+  const items=[];let cur=null,zrun=0,intPart=null,fracNum=null,inFrac=false,neg=false;
+  const sg=v=>neg?-v:v;
+  const flush=()=>{
+    if(cur!=null){items.push({v:sg(cur)});cur=null;neg=false;}
+    if(zrun>0){items.push({z:sg(zrun)});zrun=0;neg=false;}
+    if(inFrac&&fracNum!=null){items.push({v:sg((intPart||0)+(fracNum<10?fracNum/10:fracNum/100))});fracNum=null;neg=false;}
+    inFrac=false;intPart=null;
+  };
+  for(let i=0;i<toks.length;i++){
+    const w=toks[i];
+    if(w==='минус'||w==='минусов'){neg=true;continue;}
+    let dm=w.match(/^-(\d+)$/);
+    if(dm){flush();cur=sg(parseInt(dm[1],10));neg=false;continue;}
+    if(/^\d+$/.test(w)){
+      const v=parseInt(w,10);
+      if(inFrac){fracNum=(fracNum==null?0:fracNum*10)+v;continue;}
+      if(cur!=null&&/^\d{3}$/.test(w)){cur=cur*1000+v;continue;}
+      flush();cur=sg(v);neg=false;continue;
+    }
+    if(w==='ноль'||w==='нуль'){if(cur!=null)zrun++;else{flush();items.push({v:sg(0)});neg=false;}continue;}
+    const x=(NUMW[w]!==undefined)?NUMW[w]:((HUNDW[w]!==undefined)?HUNDW[w]:null);
+    if(x!=null){
+      if(inFrac){fracNum=(fracNum==null?0:fracNum*10)+x;continue;}
+      if(x>=100){if(cur!=null)flush();cur=sg(x);neg=false;}
+      else if(cur!=null&&x>=20){flush();cur=sg(x);neg=false;}
+      else if(cur!=null&&x<10&&cur>=20){cur+=x;}
+      else if(cur!=null){flush();cur=sg(x);neg=false;}
+      else{cur=sg(x);neg=false;}
+      continue;
+    }
+    if(w==='тысяч'||w==='тысячи'||w==='тысячу'){
+      if(cur!=null){items.push({v:sg(cur*1000)});cur=null;neg=false;}else{items.push({v:sg(1000)});neg=false;}
+      if(zrun>0){items.push({z:zrun});zrun=0;}
+      continue;
+    }
+    if(w==='целых'||w==='целая'){inFrac=true;intPart=sg(cur||0);cur=null;neg=false;zrun=0;fracNum=null;continue;}
+    if(w==='десятых'||w==='десятая'){if(inFrac&&fracNum!=null){items.push({v:sg((intPart||0)+fracNum/10)});neg=false;}inFrac=false;fracNum=null;intPart=null;continue;}
+    if(w==='сотых'||w==='сотая'){if(inFrac&&fracNum!=null){items.push({v:sg((intPart||0)+fracNum/100)});neg=false;}inFrac=false;fracNum=null;intPart=null;continue;}
+    flush();
+  }
+  flush();
+  return items;
+}
+function v6Fill(toks,items){
+  const targetIdx=v5Match(toks,fieldSeq);
+  if(targetIdx>=0)v6Cursor=targetIdx;
+  while(v6Cursor<fieldSeq.length&&curVals[fieldSeq[v6Cursor].id]!=null&&String(curVals[fieldSeq[v6Cursor].id]).trim()!=='')v6Cursor++;
+  let i=0;const res={};
+  while(v6Cursor<fieldSeq.length&&i<items.length){
+    const f=fieldSeq[v6Cursor],it=items[i];
+    if(f.t==='a'&&S.units==='mil'){
+      let str=null;
+      if(it.v!=null){
+        const sgn=it.v<0?'-':'';
+        const n=Math.abs(it.v),nx=items[i+1];
+        if(Number.isInteger(n)&&n>=0&&n<=60&&nx&&nx.z!=null){str=sgn+n+'.'+'0'.repeat(Math.abs(nx.z));i+=2;}
+        else if(Number.isInteger(n)&&n>=0&&n<=60&&nx&&nx.v!=null&&Number.isInteger(nx.v)&&nx.v>=0&&nx.v<100){str=sgn+n+'.'+nx.v;i+=2;}
+        else{str=sgn+String(n);i+=1;}
+      }else{v6Cursor++;i++;continue;}
+      res[f.id]=str;
+    }else{
+      if(it.v!=null){
+        const nx=items[i+1];
+        if(nx&&nx.z!=null){res[f.id]=String(it.v*Math.pow(10,Math.abs(nx.z)));i+=2;}
+        else{res[f.id]=String(it.v);i+=1;}
+      }else{res[f.id]='0';i+=1;}
+    }
+    v6Cursor++;
+  }
+  Object.assign(curVals,res);LS.set('vals_'+curTask,curVals);renderTask();
+  return res;
+}
 
 </script>
 </body>
