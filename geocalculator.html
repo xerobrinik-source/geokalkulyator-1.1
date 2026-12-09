@@ -1100,6 +1100,75 @@ function startRec(){
   catch(e){recOn=false;setMic('Поднимаю микрофон…');setTimeout(maybeResume,900);}
   v6Busy=false;
 }
+/* ===== Голосовой ввод v7: тысячи 18.000, слова-числа, связь ===== */
+var v7Busy=false,v7NetErr=0;
+function v6Numbers(text){
+  let s=String(text||'').toLowerCase().replace(/ё/g,'е');
+  /* распознаватель пишет тысячи через точку: 55.000 -> 55000 */
+  s=s.replace(/(\d)[.,\s\u00A0]+000(?![\d.,])/g,'$1000');
+  if(!/\d/.test(s)){const w=wordsToNumbers(s)||[];return w.map(v=>({v:v}));}
+  const toks=s.split(/[^а-яa-z0-9]+/).filter(Boolean);
+  const items=[];let cur=null,zrun=0,intPart=null,fracNum=null,inFrac=false;
+  const flush=()=>{
+    if(cur!=null){items.push({v:cur});cur=null;}
+    if(zrun>0){items.push({z:zrun});zrun=0;}
+    if(inFrac&&fracNum!=null){items.push({v:(intPart||0)+(fracNum<10?fracNum/10:fracNum/100)});fracNum=null;}
+    inFrac=false;intPart=null;
+  };
+  for(let i=0;i<toks.length;i++){
+    const w=toks[i];
+    if(/^\d+$/.test(w)){
+      const v=parseInt(w,10);
+      if(inFrac){fracNum=(fracNum==null?0:fracNum*10)+v;continue;}
+      if(cur!=null&&/^\d{3}$/.test(w)){cur=cur*1000+v;continue;}
+      flush();cur=v;continue;
+    }
+    if(w==='ноль'||w==='нуль'){if(cur!=null)zrun++;else{flush();items.push({v:0});}continue;}
+    const x=(NUMW[w]!==undefined)?NUMW[w]:((HUNDW[w]!==undefined)?HUNDW[w]:null);
+    if(x!=null){
+      if(inFrac){fracNum=(fracNum==null?0:fracNum*10)+x;continue;}
+      if(x>=100){if(cur!=null)flush();cur=x;}
+      else if(cur!=null&&x>=20){flush();cur=x;}
+      else if(cur!=null&&x<10&&cur>=20){cur+=x;}
+      else if(cur!=null){flush();cur=x;}
+      else cur=x;
+      continue;
+    }
+    if(w==='тысяч'||w==='тысячи'||w==='тысячу'){
+      if(cur!=null){items.push({v:cur*1000});cur=null;}else items.push({v:1000});
+      if(zrun>0){items.push({z:zrun});zrun=0;}
+      continue;
+    }
+    if(w==='целых'||w==='целая'){inFrac=true;intPart=cur||0;cur=null;zrun=0;fracNum=null;continue;}
+    if(w==='десятых'||w==='десятая'){if(inFrac&&fracNum!=null)items.push({v:(intPart||0)+fracNum/10});inFrac=false;fracNum=null;intPart=null;continue;}
+    if(w==='сотых'||w==='сотая'){if(inFrac&&fracNum!=null)items.push({v:(intPart||0)+fracNum/100});inFrac=false;fracNum=null;intPart=null;continue;}
+    flush();
+  }
+  flush();
+  return items;
+}
+function startRec(){
+  if(typeof webkitSpeechRecognition==='undefined'&&typeof SpeechRecognition==='undefined'){voiceSession=false;setMic('Распознавание речи недоступно');return;}
+  if(v7Busy||recOn)return;v7Busy=true;
+  try{if(rec){rec.onend=null;rec.onerror=null;rec.onresult=null;try{rec.stop();}catch(e){}}}catch(e){}
+  const R=window.SpeechRecognition||window.webkitSpeechRecognition;
+  rec=new R();rec.lang='ru-RU';rec.interimResults=false;rec.continuous=false;
+  rec.onresult=e=>{v7NetErr=0;try{const tt=e.results[e.results.length-1][0].transcript;handleTranscript(tt);}catch(err){}};
+  rec.onend=()=>{recOn=false;const el=document.getElementById('micBtn');if(el)el.classList.remove('on');
+    if(voiceSession)setTimeout(maybeResume,350);else setMic('Нажмите и говорите');};
+  rec.onerror=e=>{recOn=false;const el=document.getElementById('micBtn');if(el)el.classList.remove('on');
+    const er=(e&&e.error)||'';
+    if(er==='not-allowed'||er==='service-not-allowed'){voiceSession=false;setMic('Нет доступа к микрофону — разрешите в настройках');return;}
+    v7NetErr++;
+    if(v7NetErr>=3){setMic('Нет связи с сервисом распознавания. Проверьте интернет…');
+      setTimeout(()=>{v7NetErr=0;if(voiceSession)maybeResume();},8000);}
+    else{setMic('Поднимаю микрофон ('+v7NetErr+')…');if(voiceSession)setTimeout(maybeResume,1200);}
+  };
+  recOn=true;
+  try{rec.start();const el=document.getElementById('micBtn');if(el)el.classList.add('on');setMic('Слушаю…');}
+  catch(e){recOn=false;setMic('Поднимаю микрофон…');setTimeout(maybeResume,900);}
+  v7Busy=false;
+}
 
 </script>
 </body>
