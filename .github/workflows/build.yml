@@ -68,8 +68,8 @@ jobs:
                   applicationId "com.xerobrinik.geokalkulyator"
                   minSdk 26
                   targetSdk 34
-                  versionCode 1
-                  versionName "1.1"
+                  versionCode 2
+                  versionName "1.2"
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -78,6 +78,10 @@ jobs:
               kotlinOptions {
                   jvmTarget = '17'
               }
+          }
+          dependencies {
+              implementation 'net.java.dev.jna:jna:5.13.0@aar'
+              implementation 'com.alphacephei:vosk-android:0.3.47'
           }
           ZEOF
 
@@ -133,30 +137,32 @@ jobs:
 
           import android.Manifest
           import android.app.Activity
-          import android.content.Intent
           import android.content.pm.PackageManager
           import android.os.Bundle
           import android.os.Handler
           import android.os.Looper
-          import android.speech.RecognitionListener
-          import android.speech.RecognizerIntent
-          import android.speech.SpeechRecognizer
           import android.webkit.GeolocationPermissions
           import android.webkit.JavascriptInterface
           import android.webkit.PermissionRequest
           import android.webkit.WebChromeClient
           import android.webkit.WebView
           import android.webkit.WebViewClient
+          import org.json.JSONObject
+          import org.vosk.Model
+          import org.vosk.RecognitionListener
+          import org.vosk.Recognizer
+          import org.vosk.android.SpeechService
+          import org.vosk.android.StorageService
 
           class MainActivity : Activity() {
 
               private var web: WebView? = null
-              private var recognizer: SpeechRecognizer? = null
+              private var model: Model? = null
+              private var speechService: SpeechService? = null
               private var listening = false
               private var wantedByPage = false
-              private var continuous = false
+              private var loadingModel = false
               private val main = Handler(Looper.getMainLooper())
-              private val restart = Runnable { if (wantedByPage && !listening) startListening() }
 
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
@@ -179,9 +185,6 @@ jobs:
                       }
                   }
                   w.webViewClient = object : WebViewClient() {
-                      override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                          view?.evaluateJavascript(POLYFILL, null)
-                      }
                       override fun onPageFinished(view: WebView?, url: String?) {
                           view?.evaluateJavascript(POLYFILL, null)
                       }
@@ -204,9 +207,10 @@ jobs:
 
               override fun onDestroy() {
                   wantedByPage = false
-                  try { recognizer?.stopListening() } catch (e: Exception) {}
-                  try { recognizer?.destroy() } catch (e: Exception) {}
-                  recognizer = null
+                  try { speechService?.stop() } catch (e: Exception) {}
+                  speechService = null
+                  try { model?.close() } catch (e: Exception) {}
+                  model = null
                   super.onDestroy()
               }
 
@@ -226,75 +230,100 @@ jobs:
               }
 
               private fun dispatchEvent(json: String) {
-                  web?.evaluateJavascript("window.__nsrEvent && window.__nsrEvent($json)", null)
+                  main.post {
+                      web?.evaluateJavascript("window.__nsrEvent && window.__nsrEvent($json)", null)
+                  }
               }
 
-              private fun dispatchPartial(text: String) {
-                  web?.evaluateJavascript("window.__nsrPartial && window.__nsrPartial(${jsonArg(text)})", null)
+              private fun dispatchStatus(text: String) {
+                  main.post {
+                      val js = "(function(){var el=document.getElementById('micState');if(el)el.textContent=" + jsonArg(text) + ";})()"
+                      web?.evaluateJavascript(js, null)
+                  }
+              }
+
+              private fun textOf(json: String): String {
+                  return try {
+                      JSONObject(json).optString("text", "")
+                  } catch (e: Exception) { "" }
               }
 
               private fun startListening() {
-                  if (SpeechRecognizer.isRecognitionAvailable(this)) {
-                      if (recognizer == null) {
-                          recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+                  main.post {
+                      wantedByPage = true
+                      if (listening) return@post
+                      val m = model
+                      if (m != null) {
+                          beginListening(m)
+                      } else if (!loadingModel) {
+                          loadingModel = true
+                          dispatchStatus("Загружаю модель распознавания…")
+                          StorageService.unpack(this@MainActivity, "model-small-ru", "model",
+                              { m2 ->
+                                  model = m2
+                                  loadingModel = false
+                                  if (wantedByPage) beginListening(m2)
+                              },
+                              { e ->
+                                  loadingModel = false
+                                  dispatchStatus("Ошибка загрузки модели: " + (e.message ?: ""))
+                              })
                       }
-                      val r = recognizer ?: return
-                      val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                      intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                      intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
-                      intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                      r.setRecognitionListener(Listener())
-                      r.startListening(intent)
-                      listening = true
-                  } else {
-                      dispatchEvent("{\"type\":\"error\",\"error\":\"unavailable\"}")
                   }
               }
 
-              private inner class Listener : RecognitionListener {
-                  override fun onResults(results: Bundle) {
-                      listening = false
-                      val text = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
-                      if (text.isNotEmpty()) {
-                          dispatchEvent("{\"type\":\"result\",\"text\":" + jsonArg(text) + "}")
+              private fun beginListening(m: Model) {
+                  main.post {
+                      if (listening) return@post
+                      try {
+                          val rec = Recognizer(m, 16000.0f)
+                          val svc = SpeechService(rec, 16000.0f)
+                          val mm = m
+                          svc.setResultListener(object : RecognitionListener {
+                              override fun onResult(json: String) {
+                                  val text = textOf(json)
+                                  if (text.isNotEmpty() && wantedByPage) {
+                                      dispatchEvent("{\"type\":\"result\",\"text\":" + jsonArg(text) + "}")
+                                  }
+                              }
+                              override fun onPartialResult(json: String) {
+                              }
+                              override fun onError(e: Exception) {
+                                  listening = false
+                                  speechService = null
+                                  dispatchStatus("Ошибка распознавания, перезапускаю…")
+                                  if (wantedByPage) main.postDelayed({ if (wantedByPage && !listening) beginListening(mm) }, 1200)
+                              }
+                              override fun onTimeout() {
+                                  listening = false
+                                  speechService = null
+                                  if (wantedByPage) main.postDelayed({ if (wantedByPage && !listening) beginListening(mm) }, 700)
+                              }
+                          })
+                          svc.startListening()
+                          speechService = svc
+                          listening = true
+                          dispatchStatus("Слушаю…")
+                      } catch (e: Exception) {
+                          listening = false
+                          speechService = null
+                          dispatchStatus("Ошибка микрофона: " + (e.message ?: ""))
+                          if (wantedByPage) main.postDelayed({ if (wantedByPage && !listening) beginListening(m) }, 1500)
                       }
-                      if (continuous && wantedByPage) main.postDelayed(restart, 500)
                   }
-                  override fun onError(error: Int) {
-                      listening = false
-                      if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
-                          dispatchEvent("{\"type\":\"error\",\"error\":\"not-allowed\"}")
-                      } else if (continuous && wantedByPage) {
-                          main.postDelayed(restart, 700)
-                      }
-                  }
-                  override fun onPartialResults(partialResults: Bundle) {
-                      val text = partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
-                      if (text.isNotEmpty()) dispatchPartial(text)
-                  }
-                  override fun onReadyForSpeech(params: Bundle?) {}
-                  override fun onBeginningOfSpeech() {}
-                  override fun onRmsChanged(rmsdB: Float) {}
-                  override fun onBufferReceived(buffer: ByteArray?) {}
-                  override fun onEndOfSpeech() {}
-                  override fun onEvent(eventType: Int, params: Bundle?) {}
               }
 
               private inner class SpeechBridge {
                   @JavascriptInterface
                   fun start(cont: Int) {
-                      main.post {
-                          wantedByPage = true
-                          continuous = cont == 1
-                          if (!listening) startListening()
-                      }
+                      startListening()
                   }
                   @JavascriptInterface
                   fun stop() {
                       main.post {
                           wantedByPage = false
-                          continuous = false
-                          try { recognizer?.stopListening() } catch (e: Exception) {}
+                          try { speechService?.stop() } catch (e: Exception) {}
+                          speechService = null
                           listening = false
                       }
                   }
@@ -310,20 +339,13 @@ jobs:
                       if (!r) return;
                       if (data.type === 'error') {
                         if (r.onerror) r.onerror({ error: data.error });
-                        if (data.error === 'unavailable' && r.onend) r.onend();
+                        if (r.onend) r.onend();
                         return;
                       }
                       var item = { 0: { transcript: data.text, confidence: 0.9 }, isFinal: true, length: 1 };
                       var ev = { resultIndex: 0, results: { 0: item, length: 1 } };
                       if (r.onresult) r.onresult(ev);
                       if (!r.continuous && r.onend) r.onend();
-                    };
-                    window.__nsrPartial = function(text){
-                      var r = window.__nsrRec;
-                      if (!r || !r.onresult) return;
-                      var item = { 0: { transcript: text, confidence: 0.0 }, isFinal: false, length: 1 };
-                      var ev = { resultIndex: 0, results: { 0: item, length: 1 } };
-                      r.onresult(ev);
                     };
                     function NativeRecognition(){
                       this.continuous = false;
@@ -346,6 +368,15 @@ jobs:
               """.trimIndent()
           }
           ZEOF
+
+      - name: Download voice model (Vosk)
+        run: |
+          curl -L --retry 3 -o /tmp/model.zip https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip
+          unzip -o /tmp/model.zip -d /tmp/voskmodel
+          src=$(find /tmp/voskmodel -maxdepth 1 -type d ! -path /tmp/voskmodel | head -1)
+          rm -rf app/src/main/assets/model-small-ru
+          cp -r "$src" app/src/main/assets/model-small-ru
+          ls app/src/main/assets/model-small-ru
 
       - name: Build APK
         run: gradle assembleDebug --no-daemon
