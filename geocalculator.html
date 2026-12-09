@@ -789,5 +789,82 @@ if(hasDoc){
 }
 function applyTheme(){if(hasDoc)document.body.classList.toggle('dark',S.dark);}
 </script>
+  /* ===== Голосовой ввод: исправление чисел и переход к полям ===== */
+function fieldWords(f){
+  const id=String(f.id||'').toLowerCase();
+  if(f.t==='a')return['угол','углы','угла'];
+  if(/x$/.test(id))return['икс','х'];
+  if(/y$/.test(id))return['игрек','у'];
+  if(id==='d'||id==='hD')return['дальност','дальность'];
+  if(id==='hH')return['своя','отметк'];
+  return[];
+}
+function digitsToNumbers(t){
+  const joined=String(t).replace(/(\d)\s+(?=\d{3}\b)/g,'$1');
+  const out=[];const re=/\d+(?:[.,]\d+)?/g;let m;
+  while((m=re.exec(joined))!==null){const v=parseFloat(m[0].replace(',','.'));if(isFinite(v))out.push(v);}
+  return out;
+}
+function fillFrom(list,startIdx,numbers){
+  let i=0;const res={};
+  for(let fi=startIdx;fi<list.length&&i<numbers.length;fi++){
+    const f=list[fi];
+    if(f.t==='a'&&S.units==='mil'){
+      const n=numbers[i];
+      if(n<=60&&i+1<numbers.length&&numbers[i+1]>=0&&numbers[i+1]<100&&Number.isInteger(numbers[i+1])){
+        res[f.id]=String(parseAngle(n+'.'+numbers[i+1]));i+=2;
+      }else{res[f.id]=String(parseAngle(String(n)));i+=1;}
+    }else{res[f.id]=String(numbers[i]);i+=1;}
+  }
+  return res;
+}
+function matchFieldWord(toks,rest){
+  for(let ti=0;ti<toks.length;ti++){
+    for(let fi=0;fi<rest.length;fi++){
+      if(fieldWords(rest[fi]).indexOf(toks[ti])>=0)return fi;
+    }
+  }
+  return -1;
+}
+function handleTranscript(text){
+  const t=String(text||'').toLowerCase().replace(/ё/g,'е');
+  const toks=t.split(/[^а-яa-z0-9]+/).filter(Boolean);
+  const has=k=>toks.some(w=>w===k||(k.length>3&&w.startsWith(k)));
+  const numbers=/\d/.test(t)?digitsToNumbers(t):wordsToNumbers(t);
+  const hasNums=numbers.length>0;
+  let cmd=null;
+  if(has('отмен')||has('стоп')||has('хватит'))cmd='cancel';
+  else if(has('заново')||has('сначала')||has('очисти'))cmd='reset';
+  else if(hasNums){/* есть числа — команды задач не трогаем */}
+  else if(has('треугольн'))cmd='tri';
+  else if(has('прям'))cmd='dir';
+  else if(has('обратн'))cmd='inv';
+  else if(has('засеч'))cmd='sec';
+  else if(has('тысячн'))cmd='mil';
+  else if(has('высот'))cmd='hgt';
+  else if(has('закладк'))cmd='bookmarks';
+  else if(has('журнал'))cmd='journal';
+  else if(has('настройк'))cmd='more';
+  else if(has('повтор'))cmd='repeat';
+  else if(has('посчита')||has('счита')||has('решит'))cmd='calc';
+  const rest=remainingFields();
+  const targetIdx=matchFieldWord(toks,rest);
+  if(cmd==='calc'){
+    if(hasNums){const res=fillFrom(rest,targetIdx>=0?targetIdx:0,numbers);Object.assign(curVals,res);LS.set('vals_'+curTask,curVals);renderTask();}
+    calcTask();return;
+  }
+  if(cmd){doCommand(cmd);return;}
+  if(!hasNums){
+    if(targetIdx>=0){speak('Поле: '+fieldLabel(rest[targetIdx])+'. Назовите число.');return;}
+    speak('Не расслышала числа. Скажите числа или команду.');return;
+  }
+  const res=fillFrom(rest,targetIdx>=0?targetIdx:0,numbers);
+  Object.assign(curVals,res);LS.set('vals_'+curTask,curVals);renderTask();
+  document.getElementById('voiceCmd').textContent='введено: '+numbers.join(', ');
+  const rest2=remainingFields();
+  if(!Object.keys(res).length){speak('Не поняла значения. Скажите числа по порядку. Следующее поле: '+(rest2[0]?fieldLabel(rest2[0]):'—'));return;}
+  if(!rest2.length){speak('Все значения введены. Скажите: посчитать.');return;}
+  speak('Принято. Следующее: '+fieldLabel(rest2[0])+'. Осталось полей: '+rest2.length);
+}
 </body>
 </html>
