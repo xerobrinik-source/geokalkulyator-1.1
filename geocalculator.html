@@ -788,7 +788,19 @@ if(hasDoc){
   geoUpdate();
 }
 function applyTheme(){if(hasDoc)document.body.classList.toggle('dark',S.dark);}
-/* ===== Голосовой ввод v2: числа, навигация по полям, диагностика ===== */
+/* ===== Голосовой ввод v4: числа, навигация, живой микрофон ===== */
+function digitsToNumbers(t){
+  const joined=String(t).replace(/(\d)\s+(?=\d{3}\b)/g,'$1');
+  const out=[];const re=/\d+(?:[.,]\d+)?/g;let m;
+  while((m=re.exec(joined))!==null){const v=parseFloat(m[0].replace(',','.'));if(isFinite(v))out.push(v);}
+  return out;
+}
+function parseNumbers(t){
+  let s=String(t).toLowerCase().replace(/ё/g,'е');
+  s=s.replace(/(\d+)\s*тысяч(?:и|у|е|ами)?\b/g,(m,n)=>String(parseInt(n,10)*1000));
+  if(/\d/.test(s))return digitsToNumbers(s);
+  return wordsToNumbers(s);
+}
 function fieldWords(f){
   const id=String(f.id||'').toLowerCase();
   if(f.t==='a')return['угол','углы','угла','углу','дир'];
@@ -798,12 +810,6 @@ function fieldWords(f){
   if(id==='hS')return['размер','предмет'];
   if(id==='hH')return['своя','отметк'];
   return[];
-}
-function parseNumbers(t){
-  let s=String(t).toLowerCase().replace(/ё/g,'е');
-  s=s.replace(/(\d+)\s*тысяч(?:и|у|е|ами)?\b/g,(m,n)=>String(parseInt(n,10)*1000));
-  if(/\d/.test(s))return digitsToNumbers(s);
-  return wordsToNumbers(s);
 }
 function matchFieldWord(toks,rest){
   for(let ti=0;ti<toks.length;ti++){
@@ -821,6 +827,19 @@ function focusField(f){
   const el=document.getElementById(f.id);
   if(el){try{el.focus();el.scrollIntoView({block:'center',behavior:'smooth'});}catch(e){}}
 }
+function fillFrom(list,startIdx,numbers){
+  let i=0;const res={};
+  for(let fi=startIdx;fi<list.length&&i<numbers.length;fi++){
+    const f=list[fi];
+    if(f.t==='a'&&S.units==='mil'){
+      const n=numbers[i];
+      if(n<=60&&i+1<numbers.length&&numbers[i+1]>=0&&numbers[i+1]<100&&Number.isInteger(numbers[i+1])){
+        res[f.id]=String(parseAngle(n+'.'+numbers[i+1]));i+=2;
+      }else{res[f.id]=String(parseAngle(String(n)));i+=1;}
+    }else{res[f.id]=String(numbers[i]);i+=1;}
+  }
+  return res;
+}
 function handleTranscript(text){
   const t=String(text||'').toLowerCase().replace(/ё/g,'е');
   const toks=t.split(/[^а-яa-z0-9]+/).filter(Boolean);
@@ -832,7 +851,7 @@ function handleTranscript(text){
   else if(has('заново')||has('сначала')||has('очисти'))cmd='reset';
   else if(has('следующ')||(has('дальше')&&!hasNums))cmd='next';
   else if(has('предыдущ')||(has('назад')&&!hasNums))cmd='prev';
-  else if(hasNums){/* есть числа — команды задач не трогаем */}
+  else if(hasNums){}
   else if(has('треугольн'))cmd='tri';
   else if(has('прям'))cmd='dir';
   else if(has('обратн'))cmd='inv';
@@ -852,28 +871,54 @@ function handleTranscript(text){
   }
   if(cmd==='next'||cmd==='prev'){
     if(!rest.length){speak('Все поля заполнены. Скажите: посчитать.');return;}
-    const f=rest[0];showTab('tasks');focusField(f);
-    document.getElementById('voiceCmd').textContent='поле: '+fieldLabel(f);
-    speak('Поле: '+fieldLabel(f)+'. Назовите число.');return;
+    focusField(rest[0]);
+    document.getElementById('voiceCmd').textContent='поле: '+fieldLabel(rest[0]);
+    speak('Поле: '+fieldLabel(rest[0])+'. Назовите число.');return;
   }
   if(cmd){doCommand(cmd);return;}
   if(!hasNums){
-    if(targetIdx>=0){const f=rest[targetIdx];showTab('tasks');focusField(f);
-      document.getElementById('voiceCmd').textContent='поле: '+fieldLabel(f);
-      speak('Поле: '+fieldLabel(f)+'. Назовите число.');return;}
+    if(targetIdx>=0){focusField(rest[targetIdx]);
+      document.getElementById('voiceCmd').textContent='поле: '+fieldLabel(rest[targetIdx]);
+      speak('Поле: '+fieldLabel(rest[targetIdx])+'. Назовите число.');return;}
     document.getElementById('voiceCmd').textContent='услышано: '+text;
     speak('Не расслышала числа. Скажите числа или команду.');return;
   }
-  /* «тридцать ноль» для угла — это 30-00: если фраза кончается «ноль» и число одно */
   if(toks.length&&toks[toks.length-1]==='ноль'&&numbers.length===1&&rest.length&&rest[0].t==='a'&&S.units==='mil'&&numbers[0]<=60)numbers.push(0);
   const res=fillFrom(rest,targetIdx>=0?targetIdx:0,numbers);
   Object.assign(curVals,res);LS.set('vals_'+curTask,curVals);renderTask();
   document.getElementById('voiceCmd').textContent='услышано: '+text+' → введено: '+numbers.join(', ');
   const rest2=remainingFields();
   if(!Object.keys(res).length){speak('Не поняла значения. Скажите числа по порядку.');return;}
-  if(rest2.length){showTab('tasks');focusField(rest2[0]);speak('Принято. Следующее: '+fieldLabel(rest2[0])+'. Осталось полей: '+rest2.length);}
+  if(rest2.length){focusField(rest2[0]);speak('Принято. Следующее: '+fieldLabel(rest2[0])+'. Осталось полей: '+rest2.length);}
   else speak('Все значения введены. Скажите: посчитать.');
 }
+var sGuard=null;
+function speak(text,then){
+  let finished=false;
+  const done=()=>{
+    if(finished)return;finished=true;
+    if(sGuard){clearTimeout(sGuard);sGuard=null;}
+    speakingNow=false;
+    if(then)then();
+    maybeResume();
+  };
+  let ttsOk=false;
+  try{
+    if(typeof speechSynthesis!=='undefined'&&typeof SpeechSynthesisUtterance!=='undefined'&&S.voice){
+      speechSynthesis.cancel();
+      const u=new SpeechSynthesisUtterance(text);
+      u.lang='ru-RU';u.rate=+S.rate||1;
+      u.onend=u.onerror=done;
+      speakingNow=true;ttsOk=true;
+      speechSynthesis.speak(u);
+    }
+  }catch(e){ttsOk=false;}
+  sGuard=setTimeout(done,ttsOk?Math.min(25000,1200+String(text).length*110):0);
+  if(!ttsOk)done();
+}
+setInterval(function(){
+  if(voiceSession&&!recOn&&!speakingNow)maybeResume();
+},1500);
 </script>
 </body>
 </html>
