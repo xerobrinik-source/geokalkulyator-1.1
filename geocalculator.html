@@ -861,64 +861,166 @@ function handleTranscript(text){
   else if(has('закладк'))cmd='bookmarks';
   else if(has('журнал'))cmd='journal';
   else if(has('настройк'))cmd='more';
+/* ===== Голосовой ввод v5: единый блок ===== */
+var v5Last='',v5LastT=0,v5StartBusy=false,v5Cursor=0,v5Guard=null;
+function v5FieldWords(f){
+  const id=String(f.id||'').toLowerCase();
+  if(f.t==='a')return['угол','углы','угла','углу','дир'];
+  if(/x$/.test(id))return['икс','х','икса','иксу'];
+  if(/y$/.test(id))return['игрек','игрик','игерек','игрэк','егор','у'];
+  if(id==='d'||id==='hD')return['дальност','дальность','даль'];
+  if(id==='hS')return['размер','предмет'];
+  if(id==='hH')return['своя','отметк'];
+  return[];
+}
+function v5Digits(t){
+  const joined=String(t).replace(/(\d)\s+(?=\d{3}\b)/g,'$1');
+  const out=[];const re=/\d+(?:[.,]\d+)?/g;let m;
+  while((m=re.exec(joined))!==null){const v=parseFloat(m[0].replace(',','.'));if(isFinite(v))out.push(v);}
+  return out;
+}
+function v5Numbers(t){
+  let s=String(t).toLowerCase().replace(/ё/g,'е');
+  s=s.replace(/(\d+)\s*тысяч(?:и|у|е|ами)?\b/g,(m,n)=>String(parseInt(n,10)*1000));
+  if(/\d/.test(s))return v5Digits(s);
+  return wordsToNumbers(s);
+}
+function v5Match(toks,fields){
+  for(let ti=0;ti<toks.length;ti++){
+    const w=toks[ti];
+    for(let fi=0;fi<fields.length;fi++){
+      const ws=v5FieldWords(fields[fi]);
+      for(let k=0;k<ws.length;k++){
+        if(w===ws[k]||(ws[k].length>3&&w.startsWith(ws[k])))return fi;
+      }
+    }
+  }
+  return -1;
+}
+function v5Focus(f){
+  const el=document.getElementById(f.id);
+  if(el){try{el.focus();el.scrollIntoView({block:'center'});}catch(e){}}
+}
+function v5Fill(toks,numbers){
+  const targetIdx=v5Match(toks,fieldSeq);
+  if(targetIdx>=0)v5Cursor=targetIdx;
+  while(v5Cursor<fieldSeq.length&&curVals[fieldSeq[v5Cursor].id]!=null&&String(curVals[fieldSeq[v5Cursor].id]).trim()!=='')v5Cursor++;
+  let i=0;const res={};
+  for(let fi=v5Cursor;fi<fieldSeq.length&&i<numbers.length;fi++){
+    const f=fieldSeq[fi];
+    if(f.t==='a'&&S.units==='mil'){
+      const n=numbers[i];
+      if(n<=60&&i+1<numbers.length&&numbers[i+1]>=0&&numbers[i+1]<100&&Number.isInteger(numbers[i+1])){
+        res[f.id]=String(parseAngle(n+'.'+numbers[i+1]));i+=2;
+      }else{res[f.id]=String(parseAngle(String(n)));i+=1;}
+    }else{res[f.id]=String(numbers[i]);i+=1;}
+    v5Cursor=fi+1;
+  }
+  Object.assign(curVals,res);LS.set('vals_'+curTask,curVals);renderTask();
+  return res;
+}
+function handleTranscript(text){
+  const now=Date.now();
+  const t=String(text||'').toLowerCase().replace(/ё/g,'е').trim();
+  if(t===v5Last&&now-v5LastT<1800){maybeResume();return;}  /* одна и та же фраза дважды — игнорируем повтор */
+  v5Last=t;v5LastT=now;
+  const toks=t.split(/[^а-яa-z0-9]+/).filter(Boolean);
+  const has=k=>toks.some(w=>w===k||(k.length>3&&w.startsWith(k)));
+  const numbers=v5Numbers(t);
+  const hasNums=numbers.length>0;
+  let cmd=null;
+  if(has('отмен')||has('стоп')||has('хватит'))cmd='cancel';
+  else if(has('заново')||has('сначала')||has('очисти'))cmd='reset';
+  else if(!hasNums&&(has('следующ')||has('дальш')))cmd='next';
+  else if(!hasNums&&(has('предыдущ')||has('назад')))cmd='prev';
+  else if(hasNums){}
+  else if(has('треугольн'))cmd='tri';
+  else if(has('прям'))cmd='dir';
+  else if(has('обратн'))cmd='inv';
+  else if(has('засеч'))cmd='sec';
+  else if(has('тысячн'))cmd='mil';
+  else if(has('высот'))cmd='hgt';
+  else if(has('закладк'))cmd='bookmarks';
+  else if(has('журнал'))cmd='journal';
+  else if(has('настройк'))cmd='more';
   else if(has('повтор'))cmd='repeat';
   else if(has('посчита')||has('счита')||has('решит'))cmd='calc';
-  const rest=remainingFields();
-  const targetIdx=matchFieldWord(toks,rest);
+  const vc=document.getElementById('voiceCmd');
   if(cmd==='calc'){
-    if(hasNums){const res=fillFrom(rest,targetIdx>=0?targetIdx:0,numbers);Object.assign(curVals,res);LS.set('vals_'+curTask,curVals);renderTask();}
+    if(hasNums)v5Fill(toks,numbers);
     calcTask();return;
   }
   if(cmd==='next'||cmd==='prev'){
-    if(!rest.length){speak('Все поля заполнены. Скажите: посчитать.');return;}
-    focusField(rest[0]);
-    document.getElementById('voiceCmd').textContent='поле: '+fieldLabel(rest[0]);
-    speak('Поле: '+fieldLabel(rest[0])+'. Назовите число.');return;
+    if(cmd==='prev')v5Cursor=Math.max(0,v5Cursor-1);
+    else v5Cursor=Math.min(fieldSeq.length-1,v5Cursor+1);
+    const f=fieldSeq[v5Cursor];
+    if(f){v5Focus(f);if(vc)vc.textContent='поле: '+fieldLabel(f);speak('Поле: '+fieldLabel(f)+'. Назовите число.');}
+    else if(vc)vc.textContent='полей больше нет';
+    return;
   }
-  if(cmd){doCommand(cmd);return;}
-  if(!hasNums){
-    if(targetIdx>=0){focusField(rest[targetIdx]);
-      document.getElementById('voiceCmd').textContent='поле: '+fieldLabel(rest[targetIdx]);
-      speak('Поле: '+fieldLabel(rest[targetIdx])+'. Назовите число.');return;}
-    document.getElementById('voiceCmd').textContent='услышано: '+text;
-    speak('Не расслышала числа. Скажите числа или команду.');return;
+  if(cmd==='cancel'){stopRec();if(vc)vc.textContent='микрофон выключен';return;}
+  if(cmd){v5Cursor=0;doCommand(cmd);return;}
+  if(hasNums){
+    if(numbers.length===1&&toks.length&&toks[toks.length-1]==='ноль'&&fieldSeq[v5Cursor]&&fieldSeq[v5Cursor].t==='a'&&S.units==='mil'&&numbers[0]<=60)numbers.push(0);
+    const res=v5Fill(toks,numbers);
+    if(vc)vc.textContent='услышано: '+text+' → введено: '+Object.keys(res).map(k=>k+'='+curVals[k]).join(', ');
+    if(!Object.keys(res).length){speak('Не поняла значения. Скажите числа по порядку.');return;}
+    const nxt=fieldSeq[v5Cursor];
+    if(nxt){v5Focus(nxt);speak('Принято. Следующее: '+fieldLabel(nxt));}
+    else speak('Все значения введены. Скажите: посчитать.');
+    return;
   }
-  if(toks.length&&toks[toks.length-1]==='ноль'&&numbers.length===1&&rest.length&&rest[0].t==='a'&&S.units==='mil'&&numbers[0]<=60)numbers.push(0);
-  const res=fillFrom(rest,targetIdx>=0?targetIdx:0,numbers);
-  Object.assign(curVals,res);LS.set('vals_'+curTask,curVals);renderTask();
-  document.getElementById('voiceCmd').textContent='услышано: '+text+' → введено: '+numbers.join(', ');
-  const rest2=remainingFields();
-  if(!Object.keys(res).length){speak('Не поняла значения. Скажите числа по порядку.');return;}
-  if(rest2.length){focusField(rest2[0]);speak('Принято. Следующее: '+fieldLabel(rest2[0])+'. Осталось полей: '+rest2.length);}
-  else speak('Все значения введены. Скажите: посчитать.');
+  if(vc)vc.textContent='услышано: '+text;
+  speak('Не расслышала числа. Скажите числа или команду.');
 }
-var sGuard=null;
 function speak(text,then){
-  let finished=false;
-  const done=()=>{
-    if(finished)return;finished=true;
-    if(sGuard){clearTimeout(sGuard);sGuard=null;}
+  let fin=false;
+  const done=()=>{if(fin)return;fin=true;
+    if(v5Guard){clearTimeout(v5Guard);v5Guard=null;}
     speakingNow=false;
-    if(then)then();
-    maybeResume();
-  };
-  let ttsOk=false;
+    if(then)then();maybeResume();};
+  let ok=false;
   try{
     if(typeof speechSynthesis!=='undefined'&&typeof SpeechSynthesisUtterance!=='undefined'&&S.voice){
       speechSynthesis.cancel();
       const u=new SpeechSynthesisUtterance(text);
       u.lang='ru-RU';u.rate=+S.rate||1;
       u.onend=u.onerror=done;
-      speakingNow=true;ttsOk=true;
+      speakingNow=true;ok=true;
       speechSynthesis.speak(u);
     }
-  }catch(e){ttsOk=false;}
-  sGuard=setTimeout(done,ttsOk?Math.min(25000,1200+String(text).length*110):0);
-  if(!ttsOk)done();
+  }catch(e){ok=false;}
+  v5Guard=setTimeout(done,ok?3500:0);
+  if(!ok)done();
 }
-setInterval(function(){
-  if(voiceSession&&!recOn&&!speakingNow)maybeResume();
-},1500);
+function maybeResume(){
+  if(!voiceSession||speakingNow||recOn)return;
+  setTimeout(()=>{if(voiceSession&&!speakingNow&&!recOn)startRec();},250);
+}
+function startRec(){
+  if(typeof webkitSpeechRecognition==='undefined'&&typeof SpeechRecognition==='undefined'){voiceSession=false;setMic('Распознавание речи недоступно');return;}
+  if(v5StartBusy||recOn)return;v5StartBusy=true;
+  try{if(rec){rec.onend=null;rec.onerror=null;rec.onresult=null;try{rec.stop();}catch(e){}}}catch(e){}
+  const R=window.SpeechRecognition||window.webkitSpeechRecognition;
+  rec=new R();rec.lang='ru-RU';rec.interimResults=false;rec.continuous=false;
+  rec.onresult=e=>{try{const t=e.results[e.results.length-1][0].transcript;handleTranscript(t);}catch(err){}};
+  rec.onend=()=>{recOn=false;const el=document.getElementById('micBtn');if(el)el.classList.remove('on');if(voiceSession){maybeResume();}else setMic('Нажмите и говорите');};
+  rec.onerror=e=>{recOn=false;const el=document.getElementById('micBtn');if(el)el.classList.remove('on');
+    if(e.error==='not-allowed'||e.error==='service-not-allowed'){voiceSession=false;setMic('Ошибка: разрешите доступ к микрофону');}
+  };
+  recOn=true;
+  try{rec.start();const el=document.getElementById('micBtn');if(el)el.classList.add('on');setMic('Слушаю…');}
+  catch(e){recOn=false;setMic('Не удалось включить микрофон');setTimeout(maybeResume,900);}
+  v5StartBusy=false;
+}
+function stopRec(){
+  voiceSession=false;
+  try{if(rec){rec.onend=null;rec.onerror=null;rec.onresult=null;rec.stop();}}catch(e){}
+  recOn=false;
+  if(hasDoc){const el=document.getElementById('micBtn');if(el)el.classList.remove('on');}
+  setMic('Нажмите и говорите');
+}
+setInterval(()=>{if(voiceSession&&!recOn&&!speakingNow&&!v5StartBusy)maybeResume();},1200);
 </script>
 </body>
 </html>
