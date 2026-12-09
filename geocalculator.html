@@ -1169,6 +1169,41 @@ function startRec(){
   catch(e){recOn=false;setMic('Поднимаю микрофон…');setTimeout(maybeResume,900);}
   v7Busy=false;
 }
+/* ===== Голосовой ввод v8: угол храним текстом, курсор следует за фокусом ===== */
+function v6Fill(toks,items){
+  const targetIdx=v5Match(toks,fieldSeq);
+  if(targetIdx>=0)v6Cursor=targetIdx;
+  while(v6Cursor<fieldSeq.length&&curVals[fieldSeq[v6Cursor].id]!=null&&String(curVals[fieldSeq[v6Cursor].id]).trim()!=='')v6Cursor++;
+  let i=0;const res={};
+  while(v6Cursor<fieldSeq.length&&i<items.length){
+    const f=fieldSeq[v6Cursor],it=items[i];
+    if(f.t==='a'&&S.units==='mil'){
+      let str=null;
+      if(it.v!=null){
+        const n=it.v,nx=items[i+1];
+        if(Number.isInteger(n)&&n>=0&&n<=60&&nx&&nx.z!=null){str=n+'.'+'0'.repeat(nx.z);i+=2;}
+        else if(Number.isInteger(n)&&n>=0&&n<=60&&nx&&nx.v!=null&&Number.isInteger(nx.v)&&nx.v>=0&&nx.v<100){str=n+'.'+nx.v;i+=2;}
+        else{str=String(n);i+=1;}
+      }else{v6Cursor++;i++;continue;}
+      res[f.id]=str;   /* в поле идёт «7.45» — ровно как при ручном вводе */
+    }else{
+      if(it.v!=null){
+        const nx=items[i+1];
+        if(nx&&nx.z!=null){res[f.id]=String(it.v*Math.pow(10,nx.z));i+=2;}
+        else{res[f.id]=String(it.v);i+=1;}
+      }else{res[f.id]='0';i+=1;}
+    }
+    v6Cursor++;
+  }
+  Object.assign(curVals,res);LS.set('vals_'+curTask,curVals);renderTask();
+  return res;
+}
+document.addEventListener('focusin',function(e){
+  if(!e||!e.target||!e.target.id)return;
+  for(let k=0;k<fieldSeq.length;k++){
+    if(fieldSeq[k].id===e.target.id){v6Cursor=k;return;}
+  }
+},true);
 
 </script>
 </body>
