@@ -150,8 +150,8 @@ jobs:
           import java.io.File
           import org.json.JSONObject
           import org.vosk.Model
-          import org.vosk.RecognitionListener
           import org.vosk.Recognizer
+          import org.vosk.android.RecognitionListener
           import org.vosk.android.SpeechService
 
           class MainActivity : Activity() {
