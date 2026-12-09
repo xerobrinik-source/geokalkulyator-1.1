@@ -147,12 +147,12 @@ jobs:
           import android.webkit.WebChromeClient
           import android.webkit.WebView
           import android.webkit.WebViewClient
+          import java.io.File
           import org.json.JSONObject
           import org.vosk.Model
           import org.vosk.RecognitionListener
           import org.vosk.Recognizer
           import org.vosk.android.SpeechService
-          import org.vosk.android.StorageService
 
           class MainActivity : Activity() {
 
@@ -255,6 +255,22 @@ jobs:
                   }
               }
 
+              private fun copyAssets(src: String, dstDir: File) {
+                  dstDir.mkdirs()
+                  val list = assets.list(src) ?: return
+                  for (name in list) {
+                      val out = File(dstDir, name)
+                      val children = try { assets.list("$src/$name") } catch (e: Exception) { null }
+                      if (children != null && children.isNotEmpty()) {
+                          copyAssets("$src/$name", out)
+                      } else {
+                          assets.open("$src/$name").use { input ->
+                              out.outputStream().use { output -> input.copyTo(output) }
+                          }
+                      }
+                  }
+              }
+
               private fun startListening() {
                   main.post {
                       wantedByPage = true
@@ -265,16 +281,22 @@ jobs:
                       } else if (!loadingModel) {
                           loadingModel = true
                           dispatchStatus("Загружаю модель распознавания…")
-                          StorageService.unpack(this@MainActivity, "model-small-ru", "model",
-                              { m2 ->
+                          Thread {
+                              try {
+                                  val outDir = File(filesDir, "model-small-ru")
+                                  val marker = File(outDir, "am/final.mdl")
+                                  if (!marker.exists()) {
+                                      copyAssets("model-small-ru", outDir)
+                                  }
+                                  val m2 = Model(outDir.absolutePath)
                                   model = m2
                                   loadingModel = false
-                                  if (wantedByPage) beginListening(m2)
-                              },
-                              { e ->
+                                  if (wantedByPage) main.post { if (wantedByPage && !listening) beginListening(m2) }
+                              } catch (e: Exception) {
                                   loadingModel = false
                                   dispatchStatus("Ошибка загрузки модели: " + (e.message ?: ""))
-                              })
+                              }
+                          }.start()
                       }
                   }
               }
@@ -285,8 +307,7 @@ jobs:
                       try {
                           val rec = Recognizer(m, 16000.0f)
                           val svc = SpeechService(rec, 16000.0f)
-                          val mm = m
-                          svc.setResultListener(object : RecognitionListener {
+                          svc.startListening(object : RecognitionListener {
                               override fun onPartialResult(json: String) {
                               }
                               override fun onResult(json: String) {
@@ -299,15 +320,14 @@ jobs:
                                   listening = false
                                   speechService = null
                                   dispatchStatus("Ошибка распознавания, перезапускаю…")
-                                  if (wantedByPage) main.postDelayed({ if (wantedByPage && !listening) beginListening(mm) }, 1200)
+                                  if (wantedByPage) main.postDelayed({ if (wantedByPage && !listening) beginListening(m) }, 1200)
                               }
                               override fun onTimeout() {
                                   listening = false
                                   speechService = null
-                                  if (wantedByPage) main.postDelayed({ if (wantedByPage && !listening) beginListening(mm) }, 700)
+                                  if (wantedByPage) main.postDelayed({ if (wantedByPage && !listening) beginListening(m) }, 700)
                               }
                           })
-                          svc.startListening()
                           speechService = svc
                           listening = true
                           dispatchStatus("Слушаю…")
