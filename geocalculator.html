@@ -1722,6 +1722,55 @@ window.speak=speakFinal;
 })();
 })();
 </script>
+<script>
+/* ===== Патч 18: озвучка снова работает (исправление патча 17) ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+var lastSpeakEnd=0,vGuard3=null;
+function speakFixed(text,then){
+  var fin=false,played=false;
+  var done=function(){
+    if(fin)return;fin=true;
+    if(vGuard3){clearTimeout(vGuard3);vGuard3=null;}
+    if(played)lastSpeakEnd=Date.now();
+    speakingNow=false;
+    if(then)then();
+    setTimeout(maybeResume,700);
+  };
+  if(typeof speechSynthesis==='undefined'||!S.voice){done();return;}
+  /* глушим микрофон на время речи */
+  try{
+    if(typeof rec!=='undefined'&&rec&&recOn){rec.onend=null;rec.onerror=null;rec.onresult=null;rec.stop();recOn=false;
+      var mb=document.getElementById('micBtn');if(mb)mb.classList.remove('on');}
+  }catch(e){}
+  try{speechSynthesis.cancel();}catch(e){}
+  speakingNow=true;played=true;
+  /* задержка 150 мс: без неё Android глушит только что отменённую очередь */
+  setTimeout(function(){
+    try{
+      var u=new SpeechSynthesisUtterance(text);
+      u.lang='ru-RU';u.rate=+S.rate||1;
+      u.onend=done;u.onerror=done;
+      speechSynthesis.speak(u);
+      var est=Math.max(3000,Math.min(20000,1000+(String(text).length*75)/(+S.rate||1)));
+      vGuard3=setTimeout(done,est);
+    }catch(e){done();}
+  },150);
+}
+window.speak=speakFixed;
+
+/* эхо-фильтр заново, теперь от свежего времени конца речи */
+(function(){
+  var orig=(typeof handleTranscript==='function')?handleTranscript:null;
+  if(!orig)return;
+  window.handleTranscript=function(text){
+    if(Date.now()-lastSpeakEnd<1500){maybeResume();return;}
+    return orig.apply(this,arguments);
+  };
+})();
+})();
+</script>
 
 </body>
 </html>
