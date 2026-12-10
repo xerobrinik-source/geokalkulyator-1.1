@@ -24,7 +24,7 @@ main{padding:12px 12px 96px;max-width:720px;margin:0 auto}
 .hint{font-size:13px;color:var(--mut);margin:2px 0 6px}
 .f{margin:10px 0}
 .f label{display:block;font-size:12px;color:var(--mut);margin-bottom:4px}
-.f input,.f select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--tx);font-size:16px}
+.f input,.f select,.f textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--tx);font-size:16px}
 .row{display:flex;gap:10px}.row .f{flex:1}
 .pt{border:1px dashed var(--line);border-radius:12px;padding:4px 10px 10px;margin:10px 0}
 .pt .pttitle{display:flex;justify-content:space-between;align-items:center;font-weight:600;padding-top:4px}
@@ -48,7 +48,7 @@ nav .ic{display:block;font-size:20px;margin-bottom:2px}
 .bmitem .bmcoord{font-size:13px;color:var(--mut)}
 .bmitem .bmacts{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
 .overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20;display:flex;align-items:flex-end}
-.overlay.hidden{display:none}
+.hidden,[hidden]{display:none!important}
 .sheet{background:var(--card);width:100%;max-height:75vh;overflow:auto;border-radius:16px 16px 0 0;padding:14px}
 .sheet h3{margin-top:0}
 .pitem{padding:10px 8px;border-bottom:1px solid var(--line)}
@@ -74,6 +74,7 @@ nav .ic{display:block;font-size:20px;margin-bottom:2px}
       <div id="micState" class="hint">Нажмите и говорите</div>
       <div class="hint">Команда: <b id="voiceCmd">—</b></div>
       <button class="btn sec" id="repBtn">▶ Повторить ответ</button>
+      <button class="btn sec" id="openTestVoice" aria-controls="testPanel">Тестовый ввод</button>
     </div>
     <div class="card"><h3>🗣 Голосовые команды</h3>
       <div class="hint">Скажите одну из команд:
@@ -85,7 +86,22 @@ nav .ic{display:block;font-size:20px;margin-bottom:2px}
     <div class="card"><div id="taskChips"></div><div id="taskDesc" class="hint"></div><div id="taskForm"></div>
       <button class="btn" id="calcBtn">OK — посчитать</button>
       <button class="btn sec" id="newBtn">Новая задача</button>
+      <button class="btn sec" id="openTestTasks" aria-controls="testPanel">Тестовый ввод</button>
       <div id="taskRes"></div>
+    </div>
+    <div class="card" id="testPanel" hidden>
+      <h3>Тестовый ввод</h3>
+      <form id="testForm">
+        <div class="f">
+          <label for="testInput">Условие задачи</label>
+          <textarea id="testInput" rows="3" maxlength="500" aria-describedby="testHelp"></textarea>
+        </div>
+        <p id="testHelp" class="hint">Например: «Я занял точку 3. Вижу точку 2 на дальности 300 м и дирекционном угле 05-83. Рассчитай». Укажите X и Y точки 2 в условии или добавьте её в закладки. В СК-42 X направлена на север, Y — на восток. В геодезических задачах вводите углы в делениях угломера, например 45-00 или 4500 делений. Также можно задать треугольник или перевести угол. Для диктовки скажите «Тестовый ввод».</p>
+        <button class="btn" type="submit">Рассчитать тест</button>
+        <button class="btn sec" id="closeTest" type="button">Закрыть тестовый ввод</button>
+      </form>
+      <div id="testResult" role="status" aria-live="polite"></div>
+      <div id="testSaveActions"></div>
     </div>
   </section>
   <section id="tab-journal" class="tab">
@@ -136,34 +152,25 @@ let bookmarks=LS.get('bookmarks',[]);
 let journal=LS.get('journal',[]);
 let curTask=LS.get('curTask','tri');
 let curVals=LS.get('vals_'+curTask,{});
+let testInputActive=false;
 let curResult=null;   /* {html,voice} последнего расчёта */
 let editingBm=null;
 let fieldSeq=[];      /* [{id,type}] для голосового ввода */
 
 /* ================= Углы ================= */
-const milToDeg=m=>m*0.06;                 /* 6000 делений в окружности */
-function milStr(deg){
-  let mils=Math.round(deg/0.06);
-  mils=((mils%6000)+6000)%6000;
+const MIL_CIRCLE=6000;
+const MIL_TO_RAD=2*Math.PI/MIL_CIRCLE;
+const milToDeg=m=>m*0.06;
+function formatDivisions(divisions){
+  const rounded=Math.round(divisions);
+  const mils=((rounded%MIL_CIRCLE)+MIL_CIRCLE)%MIL_CIRCLE;
   const big=Math.floor(mils/100),rest=mils-big*100;
   return big+'-'+String(rest).padStart(2,'0');
 }
-function parseAngle(str){
-  if(str==null)return NaN;
-  str=String(str).trim().replace(',','.');
-  if(!str)return NaN;
-  const dash=str.match(/^(\d+)[-–](\d{1,3})$/);        /* 7-45 — деления всегда */
-  if(dash)return milToDeg(parseInt(dash[1])*100+parseInt(dash[2]));
-  if(S.units==='deg'){const v=parseFloat(str);return isNaN(v)?NaN:v;}
-  const dot=str.match(/^(\d{1,3})\.(\d{1,2})$/);      /* 7.45 -> 745 дел */
-  if(dot)return milToDeg(parseInt(dot[1])*100+parseInt(dot[2]));
-  if(/^\d+$/.test(str))return milToDeg(parseInt(str)); /* 745 -> 745 дел */
-  const v=parseFloat(str);
-  return isNaN(v)?NaN:milToDeg(v*100);
-}
-function fmtAngle(deg,dec){
+const milStr=deg=>formatDivisions(deg/0.06);
+function fmtAngle(deg,dec,units=S.units){
   dec=(dec==null)?2:dec;
-  if(S.units==='mil')return milStr(deg)+' ('+deg.toFixed(dec)+'°)';
+  if(units==='mil')return milStr(deg)+' ('+deg.toFixed(dec)+'°)';
   return deg.toFixed(dec)+'°';
 }
 const D2R=Math.PI/180,R2D=180/Math.PI;
@@ -227,11 +234,14 @@ function geoUpdate(cb){
   },err=>{myPosErr=err.message||'Ошибка геолокации';if(hasDoc){renderCoordsBar();renderCoordsCard();}if(cb)cb();},
   {enableHighAccuracy:true,maximumAge:30000,timeout:15000});
 }
+function polarVector(x1,y1,x2,y2){
+  const dx=x2-x1,dy=y2-y1;
+  return {d:Math.hypot(dx,dy),radians:Math.atan2(dy,dx)};
+}
 function polarTo(skFrom,skTo){
-  const dx=skTo.X-skFrom.X,dy=skTo.Y-skFrom.Y;
-  const d=Math.hypot(dx,dy);
-  let a=Math.atan2(dy,dx)*R2D;if(a<0)a+=360;
-  return{d:d,a:a};
+  const {d,radians}=polarVector(skFrom.X,skFrom.Y,skTo.X,skTo.Y);
+  const angle=radians*R2D;
+  return {d,a:angle<0 ? angle+360 : angle};
 }
 
 /* ================= Закладки ================= */
@@ -306,7 +316,7 @@ const TASKS={
   inv:{name:'Обратная задача',desc:'По двум точкам находим дирекционный угол и дальность.'},
   sec:{name:'Засечка',desc:'Пункт P определяем по двум исходным пунктам и дирекционным углам на него.'},
   mil:{name:'Тысячные',desc:'Перевод делений угломера и градусов.'},
-  hgt:{name:'Высоты',desc:'Высота объекта по формуле тысячных (с 5% поправкой) и превышение.'}
+  hgt:{name:'Высоты',desc:'Высота объекта по формуле тысячных и превышение. Поправка применяется при углах больше 3-00.'}
 };
 const UL_ANG={mil:'дел.',deg:'°'};
 function numField(id,label,val){return '<div class="f"><label>'+label+'</label><input id="'+id+'" inputmode="decimal" value="'+(val==null?'':esc(val))+'"></div>';}
@@ -369,22 +379,22 @@ function renderTask(){
     }
     h+=numField('hH','Своя высота — отметка вашей точки (м)',V.hH);
     fieldSeq.push({id:'hH',t:'n'});
-    h+='<div class="hint">В = Д × У / 1000; при углах больше 3-00 вводится поправка +5% (коэффициент 1,05). Превышение = высота объекта − своя высота.</div>';
+    h+='<div class="hint">В = Д × У / 1000; при углах больше 3-00 вводится поправка +5% (коэффициент 1,05). Отметка объекта = отметка вашей точки + превышение.</div>';
   }
   document.getElementById('taskForm').innerHTML=h;
   document.getElementById('taskForm').querySelectorAll('input,select').forEach(el=>{el.addEventListener('input',()=>{curVals[el.id]=el.value;LS.set('vals_'+curTask,curVals);});});
   document.querySelectorAll('[data-pickpt]').forEach(el=>el.onclick=()=>openPicker(el.dataset.pickpt));
   const saved=LS.get('res_'+t,null);
   document.getElementById('taskRes').innerHTML=saved?saved.html:'';
-  curResult=saved;
+  curResult=saved?{voice:saved.voice||document.getElementById('taskRes').textContent}:null;
 }
 function fillInputs(v){
   Object.keys(v).forEach(id=>{const el=document.getElementById(id);if(el)el.value=v[id];});
 }
 /* --- решения --- */
-function solveTri(v){
+function solveTri(v,units=S.units){
   const mode=v.tMode||'sss';
-  const A=v=>parseAngle(v);
+  const A=value=>parseAngle(value,units);
   const n=v=>num(v);
   let a,b,c,angA,angB,angC;
   if(mode==='sss'){
@@ -398,7 +408,7 @@ function solveTri(v){
     a=n(v.a);b=n(v.b);angC=A(v.angC);
     if(!(a>0&&b>0)||isNaN(angC)||angC<=0||angC>=180)return{err:'Проверьте стороны и угол (0–180°).'};
     c=Math.sqrt(a*a+b*b-2*a*b*Math.cos(angC*D2R));
-    angA=Math.asin(a*Math.sin(angC*D2R)/c)*R2D;
+    angA=Math.atan2(a*Math.sin(angC*D2R),b-a*Math.cos(angC*D2R))*R2D;
     angB=180-angA-angC;
   }else{
     c=n(v.c);angA=A(v.angA);angB=A(v.angB);
@@ -409,23 +419,25 @@ function solveTri(v){
   }
   const P=a+b+c,Sq=a*b*Math.sin(angC*D2R)/2;
   const txt='Треугольник:\nСтороны: a = '+fmtM(a)+' м;  b = '+fmtM(b)+' м;  c = '+fmtM(c)+' м\n'
-    +'Углы: A = '+fmtAngle(angA)+';  B = '+fmtAngle(angB)+';  C = '+fmtAngle(angC)+'\n'
+    +'Углы: A = '+fmtAngle(angA,2,units)+';  B = '+fmtAngle(angB,2,units)+';  C = '+fmtAngle(angC,2,units)+'\n'
     +'Периметр: '+fmtM(P)+' м\nПлощадь: '+fmtM(Sq)+' кв. м';
   return{ok:true,html:txt,voice:txt};
+}
+function projectPoint(x,y,distance,radians){
+  return {x:x+distance*Math.cos(radians),y:y+distance*Math.sin(radians)};
 }
 function solveDir(v){
   const X1=num(v.AX),Y1=num(v.AY),d=num(v.d),a=parseAngle(v.ang);
   if(!isFinite(X1)||!isFinite(Y1)||!(d>0)||isNaN(a))return{err:'Заполните X, Y пункта A, дальность и дирекционный угол.'};
-  const X2=X1+d*Math.cos(a*D2R),Y2=Y1+d*Math.sin(a*D2R);
+  const {x:X2,y:Y2}=projectPoint(X1,Y1,d,a*D2R);
   const txt='Прямая задача:\nX₂ = '+fmtM(X2)+' м\nY₂ = '+fmtM(Y2)+' м\n(из X₁ '+fmtM(X1)+', Y₁ '+fmtM(Y1)+', Д '+fmtM(d)+' м, '+fmtAngle(a)+')';
   return{ok:true,html:txt,voice:'X два '+fmtM(X2)+', Y два '+fmtM(Y2)};
 }
 function solveInv(v){
   const X1=num(v.AX),Y1=num(v.AY),X2=num(v.BX),Y2=num(v.BY);
   if(![X1,Y1,X2,Y2].every(isFinite))return{err:'Заполните координаты обоих пунктов.'};
-  const dx=X2-X1,dy=Y2-Y1,d=Math.hypot(dx,dy);
+  const {d,a}=polarTo({X:X1,Y:Y1},{X:X2,Y:Y2});
   if(d===0)return{err:'Точки совпадают — угла и дальности нет.'};
-  let a=Math.atan2(dy,dx)*R2D;if(a<0)a+=360;
   let ab=a+180;if(ab>=360)ab-=360;
   const txt='Обратная задача:\nДальность: '+fmtM(d)+' м\nДир. угол: '+fmtAngle(a)+'\nОбратный дир. угол: '+fmtAngle(ab);
   return{ok:true,html:txt,voice:'Дальность '+fmtM(d)+' метров, угол '+milStr(a)};
@@ -455,80 +467,88 @@ function solveMil(v){
   const mode=v.mMode||'m2d',val=String(v.mVal==null?'':v.mVal).trim();
   if(!val)return{err:'Введите значение.'};
   if(mode==='m2d'){
-    const clean=val.replace('−','-');
+    const clean=val.replace('−','-').replace(',','.');
     const m=clean.match(/^(\d+)[-–](\d{1,3})$/);
     let dels;
     if(m)dels=parseInt(m[1])*100+parseInt(m[2]);
     else{const dot=clean.match(/^(\d{1,3})(?:\.(\d{1,2}))?$/);if(dot)dels=parseInt(dot[1])*100+(dot[2]?parseInt(dot[2]):0);else{const p=parseFloat(clean);if(isNaN(p))return{err:'Не понял значение.'};dels=p;}}
     const deg=dels*0.06;
-    const txt='Тысячные:\n'+val+' = '+fmtAngle(deg,3);
-    return{ok:true,html:txt,voice:milStr(deg)+' градусов '+deg.toFixed(1)};
+    const txt='Тысячные:\n'+val+' = '+deg.toFixed(3)+'°';
+    return{ok:true,html:txt,voice:'Градусы: '+deg.toFixed(3)};
   }else{
     const deg=parseFloat(val.replace(',','.'));
     if(isNaN(deg))return{err:'Введите градусы числом.'};
-    const txt='Тысячные:\n'+deg+'° = '+fmtAngle(deg,3);
-    return{ok:true,html:txt,voice:milStr(deg)};
+    const txt='Тысячные:\n'+deg+'° = '+milStr(deg);
+    return{ok:true,html:txt,voice:'Деления угломера: '+milStr(deg)};
   }
 }
 function solveHgt(v){
-  const mode=v.hMode||'dist';
   const Hmy=num(v.hH);
-  let D=null,Bobj;
-  if(mode==='dist'){
-    D=num(v.hD);const ang=parseAngle(v.hA);
+  const addH=function(txt,B){
+    if(isFinite(Hmy)){
+      txt+='\nПревышение относительно вашей точки: '+(B>0?'+':'')+fmtM(B)+' м'
+          +'\nОтметка объекта: '+fmtM(Hmy+B)+' м';
+    }
+    return txt;
+  };
+  if((v.hMode||'dist')==='dist'){
+    const D=num(v.hD),ang=parseAngle(v.hA);
     if(!(D>0)||isNaN(ang))return{err:'Заполните дальность и угол на объект.'};
+    let B,txt='Высоты:\n';
     if(S.units==='mil'){
       const dels=ang/0.06;
-      const B1=D*dels/1000,B2=B1*1.05;
-      Bobj=B2;
-      let txt='Высоты:\nВысота объекта (по формуле тысячных): '+fmtM(B1)+' м\nС поправкой +5%: '+fmtM(B2)+' м';
-      if(isFinite(Hmy)){const pr=B2-Hmy;txt+='\nПревышение относительно вашей точки: '+fmtM(pr)+' м\nОтметка объекта: '+fmtM(Hmy+pr)+' м';}
-      txt+='\nДальность: '+fmtM(D)+' м; угол: '+fmtAngle(ang);
-      if(dels>300)txt+='\n⚠ Угол больше 3-00 — поправка обязательна.';
-      return{ok:true,html:txt,voice:'Высота объекта '+fmtM(B2)+' метров'};
+      const B1=D*dels/1000;
+      if(dels>300){B=B1*1.05;txt+='Высота объекта (по формуле тысячных): '+fmtM(B1)+' м\nС поправкой +5%: '+fmtM(B)+' м';}
+      else{B=B1;txt+='Высота объекта: '+fmtM(B)+' м (угол меньше 3-00 — без поправки)';}
     }else{
-      Bobj=D*Math.tan(ang*D2R);
-      let txt='Высоты:\nВысота объекта: '+fmtM(Bobj)+' м';
-      if(isFinite(Hmy)){const pr=Bobj-Hmy;txt+='\nПревышение относительно вашей точки: '+fmtM(pr)+' м\nОтметка объекта: '+fmtM(Hmy+pr)+' м';}
-      txt+='\nДальность: '+fmtM(D)+' м; угол: '+fmtAngle(ang);
-      return{ok:true,html:txt,voice:'Высота объекта '+fmtM(Bobj)+' метров'};
+      B=D*Math.tan(ang*D2R);
+      txt+='Высота объекта: '+fmtM(B)+' м';
     }
+    txt=addH(txt,B);
+    txt+='\nДальность: '+fmtM(D)+' м; угол: '+fmtAngle(ang);
+    return{ok:true,html:txt,voice:'Высота объекта '+fmtM(B)+' метров'};
   }else{
-    const size=num(v.hS);const ang=parseAngle(v.hA);
+    const size=num(v.hS),ang=parseAngle(v.hA);
     const ang2raw=String(v.hA2==null?'':v.hA2).trim();
     const hasA2=ang2raw!==''&&isFinite(parseAngle(ang2raw));
     const ang2=hasA2?parseAngle(ang2raw):NaN;
     if(!(size>0)||isNaN(ang))return{err:'Заполните размер предмета и угол на него.'};
-    let D1,D2;
+    let D1,D2,corr=false;
     if(S.units==='mil'){
       const dels=ang/0.06;
-      D1=size*1000/dels;D2=D1*0.95;      /* поправка −5% на дальность */
-    }else{
-      D1=D2=size/Math.tan(ang*D2R);
-    }
+      D1=size*1000/dels;
+      if(dels>300){D2=D1*0.95;corr=true;}
+      else D2=D1;
+    }else{D1=D2=size/Math.tan(ang*D2R);}
+    let Bobj;
     if(hasA2){
-      if(S.units==='mil'){const dels2=ang2/0.06;Bobj=D2*dels2/1000*1.05;}
+      if(S.units==='mil'){const dels2=ang2/0.06;Bobj=D2*dels2/1000*(dels2>300?1.05:1);}
       else Bobj=D2*Math.tan(ang2*D2R);
     }else Bobj=size;
-    let txt='Высоты (по известному размеру):\nДальность: по формуле '+fmtM(D1)+' м, с поправкой −5%: '+fmtM(D2)+' м';
+    let txt='Высоты (по известному размеру):\nДальность: по формуле '+fmtM(D1)+' м'
+      +(corr?', с поправкой −5%: '+fmtM(D2)+' м':' (угол меньше 3-00 — без поправки)');
     txt+='\nВысота объекта: '+fmtM(Bobj)+' м';
-    if(isFinite(Hmy)){const pr=Bobj-Hmy;txt+='\nПревышение относительно вашей точки: '+fmtM(pr)+' м\nОтметка объекта: '+fmtM(Hmy+pr)+' м';}
+    txt=addH(txt,Bobj);
     txt+='\nУглы: на предмет '+fmtAngle(ang)+(hasA2?', на объект '+fmtAngle(ang2):'');
     return{ok:true,html:txt,voice:'Высота объекта '+fmtM(Bobj)+' метров'};
   }
 }
 const SOLVE={tri:solveTri,dir:solveDir,inv:solveInv,sec:solveSec,mil:solveMil,hgt:solveHgt};
+function speakSolution(result){
+  if(result){speak('Решение готово. '+result.voice);}
+  else speak('Ответа ещё нет');
+}
 function calcTask(){
   const r=SOLVE[curTask](curVals);
   if(r.err){document.getElementById('taskRes').innerHTML='<div class="res warn">'+esc(r.err)+'</div>';curResult=null;return;}
-  curResult=r;LS.set('res_'+curTask,{html:'<div class="res">'+esc(r.html)+'</div>'});
+  curResult=r;LS.set('res_'+curTask,{html:'<div class="res">'+esc(r.html)+'</div>',voice:r.voice||r.html});
   document.getElementById('taskRes').innerHTML='<div class="res">'+esc(r.html)+'</div>';
-  addJournal(r.html);speak(r.voice||r.html);
+  addJournal(r.html);speakSolution(r);
 }
 
 /* ================= Журнал ================= */
 function addJournal(text){
-  journal.unshift({id:Date.now(),task:curTask,name:TASKS[curTask].name,pre:text.split('\n').slice(0,2).join(' '),text:text,vals:Object.assign({},curVals)});
+  journal.unshift({id:Date.now(),task:curTask,name:TASKS[curTask].name,pre:text.split('\n').slice(0,2).join(' '),text:text,voice:curResult.voice,vals:Object.assign({},curVals)});
   if(journal.length>100)journal.length=100;
   LS.set('journal',journal);renderJournal();
 }
@@ -542,107 +562,19 @@ function renderJournal(){
   el.querySelectorAll('[data-jact]').forEach(b=>b.onclick=()=>{
     const id=+b.dataset.id;
     if(b.dataset.jact==='del'){journal=journal.filter(e=>e.id!==id);LS.set('journal',journal);renderJournal();}
-    else{const e=journal.find(x=>x.id===id);if(e){curTask=e.task;LS.set('curTask',curTask);curVals=Object.assign({},e.vals);LS.set('vals_'+curTask,curVals);LS.set('res_'+curTask,{html:'<div class="res">'+esc(e.text)+'</div>'});showTab('tasks');renderTask();}}
+    else{const e=journal.find(x=>x.id===id);if(e){curTask=e.task;LS.set('curTask',curTask);curVals=Object.assign({},e.vals);LS.set('vals_'+curTask,curVals);LS.set('res_'+curTask,{html:'<div class="res">'+esc(e.text)+'</div>',voice:e.voice||e.text});showTab('tasks');renderTask();}}
   });
 }
 
 /* ================= Голос ================= */
 let rec=null,recOn=false;
-const NUMW={'ноль':0,'нуль':0,'один':1,'одна':1,'раз':1,'два':2,'две':2,'три':3,'четыре':4,'пять':5,'шесть':6,'семь':7,'восемь':8,'девять':9,'десять':10,'одиннадцать':11,'двенадцать':12,'тринадцать':13,'четырнадцать':14,'четырнадцать':14,'пятнадцать':15,'шестнадцать':16,'семнадцать':17,'восемнадцать':18,'девятнадцать':19,'двадцать':20,'тридцать':30,'сорок':40,'пятьдесят':50,'шестьдесят':60,'семьдесят':70,'восемьдесят':80,'девяносто':90};
+const NUMW={'ноль':0,'нуль':0,'один':1,'одна':1,'раз':1,'два':2,'две':2,'три':3,'четыре':4,'пять':5,'шесть':6,'семь':7,'восемь':8,'девять':9,'десять':10,'одиннадцать':11,'двенадцать':12,'тринадцать':13,'четырнадцать':14,'пятнадцать':15,'шестнадцать':16,'семнадцать':17,'восемнадцать':18,'девятнадцать':19,'двадцать':20,'тридцать':30,'сорок':40,'пятьдесят':50,'шестьдесят':60,'семьдесят':70,'восемьдесят':80,'девяносто':90};
 const HUNDW={'сто':100,'двести':200,'триста':300,'четыреста':400,'пятьсот':500,'шестьсот':600,'семьсот':700,'восемьсот':800,'девятьсот':900};
-function wordsToNumbers(text){
-  const w=text.toLowerCase().replace(/ё/g,'е').split(/[\s,!.?—-]+/).filter(Boolean);
-  const out=[];let num=null,fracNum=null,fracExp=0,intPart=0,inFrac=false;
-  const flush=()=>{if(num!=null){out.push(num);num=null;}};
-  const fracFin=()=>{
-    if(fracNum==null)out.push(intPart);
-    else{const dec=fracExp?fracNum/fracExp:(fracNum<10?fracNum/10:fracNum/100);out.push(intPart+dec);}
-    fracNum=null;fracExp=0;intPart=0;inFrac=false;
-  };
-  for(let i=0;i<w.length;i++){
-    const x=w[i];
-    if(x==='целых'||x==='целая'){flush();intPart=(out.length?out.pop():0);inFrac=true;fracNum=null;fracExp=0;continue;}
-    if(x==='десятых'||x==='десятая'){fracExp=10;fracFin();continue;}
-    if(x==='сотых'||x==='сотая'){fracExp=100;fracFin();continue;}
-    if(inFrac&&(x in NUMW||x in HUNDW)){
-      const v=x in HUNDW?HUNDW[x]:NUMW[x];
-      if(fracNum==null)fracNum=v;
-      else if(v>=20&&fracNum%100===0)fracNum+=v;
-      else if(v<10&&fracNum>=20&&fracNum%10===0)fracNum+=v;
-      else{fracFin();if(x in HUNDW)num=HUNDW[x];else if(NUMW[x]>=10&&NUMW[x]<20)num=NUMW[x];else if(NUMW[x]>=20)num=NUMW[x];else num=NUMW[x];}
-      continue;
-    }
-    if(inFrac){fracFin();}
-    if(x in HUNDW){if(num!=null)flush();num=HUNDW[x];continue;}
-    if(x==='тысяч'||x==='тысячи'||x==='тысячу'){
-      num=(num||1)*1000;
-      const nx=w[i+1];
-      if(!(nx in NUMW||nx in HUNDW))flush();
-      continue;
-    }
-    if(x in NUMW){
-      const v=NUMW[x];
-      if(v>=10&&v<20){if(num!=null)flush();num=v;}
-      else if(v>=20){if(num==null)num=v;else if(num%100===0)num+=v;else{flush();num=v;}}
-      else{
-        if(num==null)num=v;
-        else if(num>=20&&num%10===0)num+=v;
-        else if(num>=100&&num%100===0)num+=v;
-        else{flush();num=v;}
-      }
-      continue;
-    }
-    flush();
-  }
-  if(inFrac)fracFin();else flush();
-  return out;
-}
 let voiceSession=false,speakingNow=false;
 function fieldLabel(f){try{return document.getElementById(f.id).closest('.f').querySelector('label').textContent;}catch(e){return 'поле';}}
 function remainingFields(){return fieldSeq.filter(f=>{const v=curVals[f.id];return v==null||String(v).trim()==='';});}
-function handleTranscript(text){
-  const t=text.toLowerCase();
-  let cmd=null;
-  if(/повтор/.test(t))cmd='repeat';
-  else if(/отмен|стоп|хватит/.test(t))cmd='cancel';
-  else if(/посчита|счита|решит/.test(t))cmd='calc';
-  else if(/заново|сначала|очисти/.test(t))cmd='reset';
-  else if(/засеч/.test(t))cmd='sec';
-  else if(/треугольн/.test(t))cmd='tri';
-  else if(/прям/.test(t))cmd='dir';
-  else if(/обратн/.test(t))cmd='inv';
-  else if(/тысяч/.test(t))cmd='mil';
-  else if(/высот/.test(t))cmd='hgt';
-  else if(/закладк/.test(t))cmd='bookmarks';
-  else if(/журнал/.test(t))cmd='journal';
-  else if(/настройк/.test(t))cmd='more';
-  if(cmd){doCommand(cmd);return;}
-  /* числа -> свободные поля текущей задачи по порядку */
-  const numbers=wordsToNumbers(text);
-  if(!numbers.length){speak('Не расслышала числа. Скажите числа или команду.');return;}
-  let i=0;const res={};
-  remainingFields().forEach(f=>{
-    if(i>=numbers.length)return;
-    if(f.t==='a'&&S.units==='mil'){
-      const n=numbers[i];
-      if(n<=60&&i+1<numbers.length&&numbers[i+1]>=0&&numbers[i+1]<100&&Number.isInteger(numbers[i+1])){
-        const str=n+'.'+numbers[i+1];res[f.id]=String(parseAngle(str));i+=2;
-      }else{res[f.id]=String(parseAngle(String(n)));i+=1;}
-    }else if(f.t==='a'){
-      res[f.id]=String(numbers[i]);i+=1;
-    }else{
-      res[f.id]=String(numbers[i]);i+=1;
-    }
-  });
-  Object.assign(curVals,res);LS.set('vals_'+curTask,curVals);renderTask();
-  document.getElementById('voiceCmd').textContent='введено: '+numbers.join(', ');
-  const rest=remainingFields();
-  if(!Object.keys(res).length){speak('Не поняла значения. Скажите числа по порядку. Следующее поле: '+fieldLabel(rest[0]));return;}
-  if(!rest.length){speak('Все значения введены. Скажите: посчитать.');return;}
-  speak('Принято. Следующее: '+fieldLabel(rest[0])+'. Осталось полей: '+rest.length);
-}
 function doCommand(c){
-  if(c==='repeat'){if(curResult)speak(curResult.voice||curResult.html);else speak('Ответа ещё нет');return;}
+  if(c==='repeat'){speakSolution(curResult);return;}
   if(c==='cancel'){voiceSession=false;stopRec();setMic('Нажмите и говорите');return;}
   if(c==='calc'){calcTask();return;}
   if(c==='reset'){curVals={};LS.set('vals_'+curTask,{});LS.set('res_'+curTask,null);renderTask();document.getElementById('taskRes').innerHTML='';curResult=null;speak('Поля очищены. Говорите значения по порядку.');return;}
@@ -655,41 +587,12 @@ function doCommand(c){
   const rest=remainingFields();
   speak('Задача: '+TASKS[c].name+'. Говорите значения по порядку. Первое поле: '+(rest.length?fieldLabel(rest[0]):'все заполнено, скажите посчитать'));
 }
-function speak(text,then){
-  if(typeof speechSynthesis!=='undefined'&&S.voice){
-    try{
-      speechSynthesis.cancel();
-      const u=new SpeechSynthesisUtterance(text);u.lang='ru-RU';u.rate=+S.rate||1;
-      speakingNow=true;
-      u.onend=u.onerror=()=>{speakingNow=false;if(then)then();maybeResume();};
-      speechSynthesis.speak(u);return;
-    }catch(e){}
-  }
-  if(then)then();
-  maybeResume();
-}
-function maybeResume(){
-  if(!voiceSession||speakingNow||recOn)return;
-  setTimeout(()=>{if(voiceSession&&!speakingNow&&!recOn)startRec();},250);
-}
-function startRec(){
-  if(typeof webkitSpeechRecognition==='undefined'&&typeof SpeechRecognition==='undefined'){voiceSession=false;setMic('Распознавание речи недоступно в этом браузере');return;}
-  const R=window.SpeechRecognition||window.webkitSpeechRecognition;
-  rec=new R();rec.lang='ru-RU';rec.interimResults=false;rec.continuous=false;
-  rec.onresult=e=>{const t=e.results[e.results.length-1][0].transcript;handleTranscript(t);};
-  rec.onend=()=>{recOn=false;const el=document.getElementById('micBtn');if(el)el.classList.remove('on');if(voiceSession){maybeResume();}else setMic('Нажмите и говорите');};
-  rec.onerror=e=>{recOn=false;const el=document.getElementById('micBtn');if(el)el.classList.remove('on');
-    if(e.error==='not-allowed'||e.error==='service-not-allowed'){voiceSession=false;setMic('Ошибка: разрешите доступ к микрофону');}
-    else if(voiceSession){setTimeout(maybeResume,600);}
-  };
-  try{rec.start();recOn=true;const el=document.getElementById('micBtn');if(el)el.classList.add('on');setMic('Слушаю…');}catch(e){setMic('Не удалось включить микрофон');setTimeout(maybeResume,900);}
-}
-function stopRec(){voiceSession=false;try{if(rec)rec.stop();}catch(e){}recOn=false;if(hasDoc)document.getElementById('micBtn').classList.remove('on');}
 function toggleRec(){if(recOn||voiceSession){voiceSession=false;try{if(rec)rec.stop();}catch(e){}recOn=false;document.getElementById('micBtn').classList.remove('on');setMic('Нажмите и говорите');}else{voiceSession=true;startRec();}}
 function setMic(t){const el=document.getElementById('micState');if(el)el.textContent=t;}
 
 /* ================= Навигация и экраны ================= */
 function showTab(t){
+  if(t!=='tasks'&&testInputActive) closeTestInput(false);
   document.querySelectorAll('.tab').forEach(el=>el.classList.toggle('on',el.id==='tab-'+t));
   document.querySelectorAll('nav button').forEach(el=>el.classList.toggle('on',el.dataset.tab===t));
   if(t==='journal')renderJournal();
@@ -740,7 +643,7 @@ if(hasDoc){
   document.getElementById('themeBtn').onclick=()=>{S.dark=!S.dark;saveS();applyTheme();};
   document.getElementById('coordBtn').onclick=()=>{showTab('more');geoUpdate();};
   document.getElementById('micBtn').onclick=toggleRec;
-  document.getElementById('repBtn').onclick=()=>{if(curResult)speak(curResult.voice||curResult.html);else speak('Ответа ещё нет');};
+  document.getElementById('repBtn').onclick=()=>{speakSolution(curResult);};
   document.getElementById('calcBtn').onclick=calcTask;
   document.getElementById('newBtn').onclick=()=>{curVals={};LS.set('vals_'+curTask,{});LS.set('res_'+curTask,null);renderTask();document.getElementById('taskRes').innerHTML='';curResult=null;};
   document.getElementById('clearBtn').onclick=()=>{if(confirm('Очистить весь журнал?')){journal=[];LS.set('journal',journal);renderJournal();}};
@@ -789,17 +692,9 @@ if(hasDoc){
 }
 function applyTheme(){if(hasDoc)document.body.classList.toggle('dark',S.dark);}
 /* ===== Голосовой ввод: финальный единый блок ===== */
-var v6Cursor=0,v6Last='',v6LastT=0,vBusy=false,vNetErr=0;
+var v6Cursor=0,vBusy=false,vNetErr=0;
 var V9_FIX={'девяноста':'девяносто','сорока':'сорок','двадцати':'двадцать','тридцати':'тридцать','пятидесяти':'пятьдесят','шестидесяти':'шестьдесят','семидесяти':'семьдесят','восьмидесяти':'восемьдесят','девяти':'девять','пяти':'пять','шести':'шесть','семи':'семь','восьми':'восемь'};
-function v9SplitGlued(w){
-  if(/^\d+$/.test(w)||NUMW[w]!==undefined||HUNDW[w]!==undefined)return[w];
-  for(var k=2;k<w.length-1;k++){
-    var a=w.slice(0,k),b=w.slice(k);
-    if((NUMW[a]!==undefined||HUNDW[a]!==undefined)&&(NUMW[b]!==undefined||HUNDW[b]!==undefined))return[a,b];
-  }
-  return[w];
-}
-function parseAngle(str){
+function parseAngle(str,units=S.units){
   if(str==null)return NaN;
   str=String(str).trim().replace(',','.');
   if(!str)return NaN;
@@ -807,192 +702,17 @@ function parseAngle(str){
   str=str.replace(/^-/,'');
   var dash=str.match(/^(\d{1,3})[-–](\d{1,2})$/);
   if(dash)return sign*milToDeg(parseInt(dash[1],10)*100+parseInt(dash[2],10));
-  if(S.units==='deg'){var v=parseFloat(str);return isNaN(v)?NaN:sign*v;}
+  if(units==='deg'){var v=parseFloat(str);return isNaN(v)?NaN:sign*v;}
   var dot=str.match(/^(\d{1,3})\.(\d{1,2})$/);
   if(dot)return sign*milToDeg(parseInt(dot[1],10)*100+parseInt(dot[2],10));
   if(/^\d+$/.test(str))return sign*milToDeg(parseInt(str,10));
   var w=parseFloat(str);
   return isNaN(w)?NaN:sign*milToDeg(w*100);
 }
-function v5FieldWords(f){
-  var id=String(f.id||'').toLowerCase();
-  if(f.t==='a')return['угол','углы','угла','углу','дир'];
-  if(/x$/.test(id))return['икс','х','икса','иксу'];
-  if(/y$/.test(id))return['игрек','игрик','игерек','игрэк','егор','у'];
-  if(id==='d'||id==='hD')return['дальност','дальность','даль'];
-  if(id==='hS')return['размер','предмет'];
-  if(id==='hH')return['своя','отметк'];
-  return[];
-}
-function v5Match(toks,fields){
-  for(var ti=0;ti<toks.length;ti++){
-    var w=toks[ti];
-    for(var fi=0;fi<fields.length;fi++){
-      var ws=v5FieldWords(fields[fi]);
-      for(var k=0;k<ws.length;k++)if(w===ws[k]||(ws[k].length>3&&w.startsWith(ws[k])))return fi;
-    }
-  }
-  return -1;
-}
 function v5Focus(f){
   var el=document.getElementById(f.id);
   if(el){try{el.focus();el.scrollIntoView({block:'center'});}catch(e){}}
 }
-function v6Numbers(text){
-  var s=String(text||'').toLowerCase().replace(/ё/g,'е');
-  s=s.replace(/(\d)[.,\s\u00A0]+000(?![\d.,])/g,'$1000');
-  var raw=s.split(/[^а-яa-z0-9]+/).filter(Boolean).filter(function(w){return w!=='и';});
-  var toks=[];raw.forEach(function(w){if(V9_FIX[w])w=V9_FIX[w];toks=toks.concat(v9SplitGlued(w));});
-  if(!/\d/.test(s)){var ws=wordsToNumbers(toks.join(' '))||[];return ws.map(function(v){return{v:v};});}
-  var items=[],cur=null,zrun=0,intPart=null,fracNum=null,inFrac=false,neg=false;
-  var sg=function(v){return neg?-v:v;};
-  var flush=function(){
-    if(cur!=null){items.push({v:sg(cur)});cur=null;neg=false;}
-    if(zrun>0){items.push({z:sg(zrun)});zrun=0;neg=false;}
-    if(inFrac&&fracNum!=null){items.push({v:sg((intPart||0)+(fracNum<10?fracNum/10:fracNum/100))});fracNum=null;neg=false;}
-    inFrac=false;intPart=null;
-  };
-  for(var i=0;i<toks.length;i++){
-    var w=toks[i];
-    if(w==='минус'||w==='минусов'){neg=true;continue;}
-    var dm=w.match(/^-(\d+)$/);
-    if(dm){flush();cur=sg(parseInt(dm[1],10));neg=false;continue;}
-    if(/^\d+$/.test(w)){
-      var v=parseInt(w,10);
-      if(inFrac){fracNum=(fracNum==null?0:fracNum*10)+v;continue;}
-      if(cur!=null&&/^\d{3}$/.test(w)){cur=cur*1000+v;continue;}
-      flush();cur=sg(v);neg=false;continue;
-    }
-    if(w==='ноль'||w==='нуль'){if(cur!=null)zrun++;else{flush();items.push({v:sg(0)});neg=false;}continue;}
-    var x=(NUMW[w]!==undefined)?NUMW[w]:((HUNDW[w]!==undefined)?HUNDW[w]:null);
-    if(x!=null){
-      if(inFrac){fracNum=(fracNum==null?0:fracNum*10)+x;continue;}
-      if(x>=100){if(cur!=null)flush();cur=sg(x);neg=false;}
-      else if(cur!=null&&x>=20){flush();cur=sg(x);neg=false;}
-      else if(cur!=null&&x<10&&cur>=20){cur+=x;}
-      else if(cur!=null){flush();cur=sg(x);neg=false;}
-      else{cur=sg(x);neg=false;}
-      continue;
-    }
-    if(w==='тысяч'||w==='тысячи'||w==='тысячу'){
-      if(cur!=null){items.push({v:sg(cur*1000)});cur=null;neg=false;}else{items.push({v:sg(1000)});neg=false;}
-      if(zrun>0){items.push({z:zrun});zrun=0;}
-      continue;
-    }
-    if(w==='целых'||w==='целая'){inFrac=true;intPart=sg(cur||0);cur=null;neg=false;zrun=0;fracNum=null;continue;}
-    if(w==='десятых'||w==='десятая'){if(inFrac&&fracNum!=null){items.push({v:sg((intPart||0)+fracNum/10)});neg=false;}inFrac=false;fracNum=null;intPart=null;continue;}
-    if(w==='сотых'||w==='сотая'){if(inFrac&&fracNum!=null){items.push({v:sg((intPart||0)+fracNum/100)});neg=false;}inFrac=false;fracNum=null;intPart=null;continue;}
-    flush();
-  }
-  flush();
-  return items;
-}
-function v6Fill(toks,items){
-  var targetIdx=v5Match(toks,fieldSeq);
-  if(targetIdx>=0)v6Cursor=targetIdx;
-  while(v6Cursor<fieldSeq.length&&curVals[fieldSeq[v6Cursor].id]!=null&&String(curVals[fieldSeq[v6Cursor].id]).trim()!=='')v6Cursor++;
-  var i=0;var res={};
-  while(v6Cursor<fieldSeq.length&&i<items.length){
-    var f=fieldSeq[v6Cursor],it=items[i];
-    if(f.t==='a'&&S.units==='mil'){
-      var str=null;
-      if(it.v!=null){
-        var sgn=it.v<0?'-':'';
-        var n=Math.abs(it.v),nx=items[i+1];
-        if(Number.isInteger(n)&&n>=0&&n<=60&&nx&&nx.z!=null){str=sgn+n+'.'+'0'.repeat(Math.abs(nx.z));i+=2;}
-        else if(Number.isInteger(n)&&n>=0&&n<=60&&nx&&nx.v!=null&&Number.isInteger(nx.v)&&nx.v>=0&&nx.v<100){str=sgn+n+'.'+nx.v;i+=2;}
-        else{str=sgn+String(n);i+=1;}
-      }else{v6Cursor++;i++;continue;}
-      res[f.id]=str;
-    }else{
-      if(it.v!=null){
-        var nx2=items[i+1];
-        if(nx2&&nx2.z!=null){res[f.id]=String(it.v*Math.pow(10,Math.abs(nx2.z)));i+=2;}
-        else{res[f.id]=String(it.v);i+=1;}
-      }else{res[f.id]='0';i+=1;}
-    }
-    v6Cursor++;
-  }
-  Object.assign(curVals,res);LS.set('vals_'+curTask,curVals);renderTask();
-  return res;
-}
-function handleTranscript(text){
-  var now=Date.now();
-  var t=String(text||'').toLowerCase().replace(/ё/g,'е').trim();
-  if(t===v6Last&&now-v6LastT<1800){maybeResume();return;}
-  v6Last=t;v6LastT=now;
-  var toks=t.split(/[^а-яa-z0-9]+/).filter(Boolean);
-  var has=function(k){return toks.some(function(w){return w===k||(k.length>3&&w.startsWith(k));});};
-  var items=v6Numbers(t);
-  var hasNums=items.length>0;
-  var vc=document.getElementById('voiceCmd');
-  var cmd=null;
-  if(has('отмен')||has('стоп')||has('хватит'))cmd='cancel';
-  else if(has('стере')||has('сотри')||has('удали'))cmd='clear';
-  else if(has('заново')||has('сначала')||has('очисти'))cmd='reset';
-  else if(!hasNums&&(has('следующ')||has('дальш')))cmd='next';
-  else if(!hasNums&&(has('предыдущ')||has('назад')))cmd='prev';
-  else if(hasNums){}
-  else if(has('треугольн'))cmd='tri';
-  else if(has('прям'))cmd='dir';
-  else if(has('обратн'))cmd='inv';
-  else if(has('засеч'))cmd='sec';
-  else if(has('тысячн'))cmd='mil';
-  else if(has('высот'))cmd='hgt';
-  else if(has('закладк'))cmd='bookmarks';
-  else if(has('журнал'))cmd='journal';
-  else if(has('настройк'))cmd='more';
-  else if(has('повтор'))cmd='repeat';
-  else if(has('посчита')||has('счита')||has('решит'))cmd='calc';
-  if(cmd==='calc'){if(hasNums)v6Fill(toks,items);calcTask();return;}
-  if(cmd==='clear'){
-    var fc=fieldSeq[v6Cursor]||(fieldSeq.length?fieldSeq[fieldSeq.length-1]:null);
-    if(fc){delete curVals[fc.id];LS.set('vals_'+curTask,curVals);renderTask();v5Focus(fc);
-      if(vc)vc.textContent='стёрто: '+fieldLabel(fc);
-      speak('Поле стёрто. Назовите число.');}
-    return;
-  }
-  if(cmd==='next'||cmd==='prev'){
-    if(cmd==='prev')v6Cursor=Math.max(0,v6Cursor-1);else v6Cursor=Math.min(fieldSeq.length-1,v6Cursor+1);
-    var fp=fieldSeq[v6Cursor];
-    if(fp){v5Focus(fp);if(vc)vc.textContent='поле: '+fieldLabel(fp);speak('Поле: '+fieldLabel(fp)+'. Назовите число.');}
-    return;
-  }
-  if(cmd==='cancel'){stopRec();if(vc)vc.textContent='микрофон выключен';return;}
-  if(cmd){v6Cursor=0;doCommand(cmd);return;}
-  if(hasNums){
-    var res=v6Fill(toks,items);
-    if(vc)vc.textContent='услышано: '+text+' → введено: '+Object.keys(res).map(function(k){return k+'='+curVals[k];}).join(', ');
-    if(!Object.keys(res).length){speak('Не поняла значения. Скажите числа по порядку.');return;}
-    var nxt=fieldSeq[v6Cursor];
-    if(nxt){v5Focus(nxt);speak('Принято. Следующее: '+fieldLabel(nxt));}
-    else speak('Все значения введены. Скажите: посчитать.');
-    return;
-  }
-  if(vc)vc.textContent='услышано: '+text;
-  speak('Не расслышала числа. Скажите числа или команду.');
-}
-function speak(text,then){
-  var fin=false;
-  var done=function(){if(fin)return;fin=true;
-    if(vGuard){clearTimeout(vGuard);vGuard=null;}
-    speakingNow=false;
-    if(then)then();maybeResume();};
-  var ok=false;
-  try{
-    if(typeof speechSynthesis!=='undefined'&&typeof SpeechSynthesisUtterance!=='undefined'&&S.voice){
-      speechSynthesis.cancel();
-      var u=new SpeechSynthesisUtterance(text);
-      u.lang='ru-RU';u.rate=+S.rate||1;
-      u.onend=u.onerror=done;
-      speakingNow=true;ok=true;
-      speechSynthesis.speak(u);
-    }
-  }catch(e){ok=false;}
-  vGuard=setTimeout(done,ok?3500:0);
-  if(!ok)done();
-}
-var vGuard=null;
 function maybeResume(){
   if(!voiceSession||speakingNow||recOn)return;
   setTimeout(function(){if(voiceSession&&!speakingNow&&!recOn)startRec();},250);
@@ -1036,26 +756,8 @@ document.addEventListener('focusin',function(e){
 </script>
 <script>
 'use strict';
-/* ===== ЕДИНЫЙ ГОЛОСОВОЙ БЛОК (замена патчей 2–9), версия 2: склейка чисел + оговорки «пять сот» ===== */
+/* Разбор голосовых команд и полей */
 if(typeof v6Cursor==='undefined')window.v6Cursor=0;
-function v6SplitTok(w){
-  w=String(w||'');if(!w)return[];
-  var parts=[],m=w.match(/^(\d+)(.*)$/);
-  if(m){parts.push(m[1]);w=m[2];}
-  while(w){
-    var ok=false;
-    for(var len=Math.min(w.length,14);len>=3;len--){
-      var a=w.slice(0,len);
-      if(NUMW[a]!==undefined||HUNDW[a]!==undefined){parts.push(a);w=w.slice(len);ok=true;break;}
-    }
-    if(ok)continue;
-    var t=w.match(/^(тысячу|тысячи|тысяч)(.*)$/);
-    if(t){parts.push(t[1]);w=t[2]||'';continue;}
-    break;
-  }
-  if(w)parts.push(w);
-  return parts;
-}
 /* разбор числительных без цифр: «девятнадцать триста» -> 19300, «тысяча триста» -> 1300 */
 function v6WordsOnly(toks){
   var out=[],c=null,z=0,ip=null,fn=null,ifr=false,ng=false;
@@ -1098,12 +800,35 @@ function v6WordsOnly(toks){
   fl();
   return out;
 }
+/* Числительные с формами слова «тысяча» и слитными словами. */
+function v6SplitTokN(w){
+  w=String(w||'');if(!w)return[];
+  var parts=[],m=w.match(/^(\d+)(.*)$/);
+  if(m){parts.push(m[1]);w=m[2];}
+  while(w){
+    var ok=false;
+    for(var len=Math.min(w.length,14);len>=3;len--){
+      var a=w.slice(0,len);
+      if(NUMW[a]!==undefined||HUNDW[a]!==undefined){parts.push(a);w=w.slice(len);ok=true;break;}
+    }
+    if(ok)continue;
+    var t=w.match(/^(тысяч[ауиь]?|тыщ[ауи]?)(.*)$/);   /* тысяча/тысячу/тысячи/тысячь/тыщу... */
+    if(t){parts.push(t[1]);w=t[2]||'';continue;}
+    break;
+  }
+  if(w)parts.push(w);
+  return parts;
+}
 function v6Numbers(text){
   var s=String(text||'').toLowerCase().replace(/ё/g,'е');
   s=s.replace(/(\d)[.,\s\u00A0]+000(?![\d.,])/g,'$1000');
+  /* форма «тысячя/тысячь/тыщу» -> «тысяч», слитное «тысячатриста» разрежется в v6SplitTokN */
   var raw=s.split(/[^а-яa-z0-9]+/).filter(Boolean).filter(function(w){return w!=='и';});
   var toks=[];
-  raw.forEach(function(w){if(typeof V9_FIX!=='undefined'&&V9_FIX[w])w=V9_FIX[w];toks=toks.concat(v6SplitTok(w));});
+  raw.forEach(function(w){
+    if(typeof V9_FIX!=='undefined'&&V9_FIX[w])w=V9_FIX[w];
+    toks=toks.concat(v6SplitTokN(w));
+  });
   if(!/\d/.test(s))return v6WordsOnly(toks);
   var items=[],cur=null,zrun=0,intPart=null,fracNum=null,inFrac=false,neg=false;
   var sg=function(v){return neg?-v:v;};
@@ -1138,7 +863,7 @@ function v6Numbers(text){
       else{cur=sg(x);neg=false;}
       continue;
     }
-    if(w==='тысяч'||w==='тысячи'||w==='тысячу'||w==='тысяча'){
+    if(/^тысяч/.test(w)||/^тыщ/.test(w)){
       cur=(cur==null?1000:cur*1000);
       var nx=toks[i+1];
       if(!(nx&&(nx in NUMW||nx in HUNDW||/^\d+$/.test(nx))))flush();
@@ -1331,6 +1056,26 @@ function handleTranscript(text){
   var items=v6Numbers(s);
   var hasNums=items.length>0;
   var has=function(sub){return s.indexOf(sub)>=0;};
+  if (/^(?:открой(?:те)? )?тестовый ввод[.!?]?$/.test(s)){
+    openTestInput();
+    speak('Тестовый ввод. Назовите условие задачи.');
+    return;
+  }
+  if (testInputActive && s){
+    if (/^(?:закрой(?:те)? тестовый ввод|отмена|стоп)[.!?]?$/.test(s)){
+      closeTestInput();
+      stopRec();
+    }else if (/^повтор/.test(s)){
+      speakSolution(lastTestResult);
+    }else if (/^(?:посчитай|рассчитай|расчитай)[.!?]?$/.test(s)){
+      runTestInput();
+    }else{
+      const extra = /^(?:[xyхунhε](?![а-яa-z])|икс|игрек|дальност|азимут|дирекционн|вертикальн|(?:угол|угл[аеу]|углом)(?![а-я])|высот)/.test(s);
+      document.getElementById('testInput').value = testPendingInput && extra ? testPendingInput+'. '+s : s;
+      runTestInput();
+    }
+    return;
+  }
   var cmd=null;
   if(has('отмен')||has('стоп')||has('хватит'))cmd='cancel';
   else if(has('стере')||has('сотри')||has('удали'))cmd='clear';
@@ -1402,32 +1147,8 @@ function handleTranscript(text){
   if(vc)vc.textContent='услышано: '+s;
   speak('Не расслышала числа. Скажите число, «дальше» или название поля.');
 }
-/* защита от встроенного перебивателя: если он затёр поля после нас — восстанавливаем */
-(function(){
-  var orig=handleTranscript;
-  window.handleTranscript=function(text){
-    var r=orig.call(this,text);
-    var snap={vals:JSON.parse(JSON.stringify(curVals||{})),cur:v6Cursor,
-              echo:(document.getElementById('voiceCmd')||{}).textContent||''};
-    var heal=function(){
-      var vc=document.getElementById('voiceCmd');
-      var dirty=Object.keys(snap.vals).some(function(k){return curVals[k]!==snap.vals[k];});
-      if(dirty){
-        for(var k in snap.vals)curVals[k]=snap.vals[k];
-        LS.set('vals_'+curTask,curVals);
-        renderTask();fillInputs(curVals);
-        v6Cursor=Math.min(snap.cur,fieldSeq.length-1);
-        var f=fieldSeq[v6Cursor];if(f&&typeof v5Focus==='function')v5Focus(f);
-      }
-      if(vc&&snap.echo&&vc.textContent!==snap.echo)vc.textContent=snap.echo;
-    };
-    setTimeout(heal,700);setTimeout(heal,1500);setTimeout(heal,2500);
-    return r;
-  };
-})();
-/* чистка при старте и лёгкий страж раз в 1.5 сек (только чтение/правка значений — без перерисовок) */
+/* Поддержка ранее сохранённых полей с единицами и словами. */
 setTimeout(v6SanitizeAll,600);
-setInterval(v6SanitizeAll,1500);
 /* подсказка на вкладке «Голос» */
 if(hasDoc){
   document.querySelectorAll('#tab-voice .hint').forEach(function(el){
@@ -1436,227 +1157,6 @@ if(hasDoc){
   });
 }
 </script>
-<script>
-/* ===== Патч 10: все формы «тысяча» + слитные «тысячатриста» ===== */
-function v6SplitTokN(w){
-  w=String(w||'');if(!w)return[];
-  var parts=[],m=w.match(/^(\d+)(.*)$/);
-  if(m){parts.push(m[1]);w=m[2];}
-  while(w){
-    var ok=false;
-    for(var len=Math.min(w.length,14);len>=3;len--){
-      var a=w.slice(0,len);
-      if(NUMW[a]!==undefined||HUNDW[a]!==undefined){parts.push(a);w=w.slice(len);ok=true;break;}
-    }
-    if(ok)continue;
-    var t=w.match(/^(тысяч[ауиь]?|тыщ[ауи]?)(.*)$/);   /* тысяча/тысячу/тысячи/тысячь/тыщу... */
-    if(t){parts.push(t[1]);w=t[2]||'';continue;}
-    break;
-  }
-  if(w)parts.push(w);
-  return parts;
-}
-function v6Numbers(text){
-  var s=String(text||'').toLowerCase().replace(/ё/g,'е');
-  s=s.replace(/(\d)[.,\s\u00A0]+000(?![\d.,])/g,'$1000');
-  /* форма «тысячя/тысячь/тыщу» -> «тысяч», слитное «тысячатриста» разрежется в v6SplitTokN */
-  var raw=s.split(/[^а-яa-z0-9]+/).filter(Boolean).filter(function(w){return w!=='и';});
-  var toks=[];
-  raw.forEach(function(w){
-    if(typeof V9_FIX!=='undefined'&&V9_FIX[w])w=V9_FIX[w];
-    toks=toks.concat(v6SplitTokN(w));
-  });
-  if(!/\d/.test(s))return v6WordsOnly(toks);
-  var items=[],cur=null,zrun=0,intPart=null,fracNum=null,inFrac=false,neg=false;
-  var sg=function(v){return neg?-v:v;};
-  var flush=function(){
-    if(cur!=null){items.push({v:sg(cur)});cur=null;neg=false;}
-    if(zrun>0){items.push({z:sg(zrun)});zrun=0;neg=false;}
-    if(inFrac&&fracNum!=null){items.push({v:sg((intPart||0)+(fracNum<10?fracNum/10:fracNum/100))});fracNum=null;neg=false;}
-    inFrac=false;intPart=null;
-  };
-  for(var i=0;i<toks.length;i++){
-    var w=toks[i];
-    if(w==='минус'){neg=true;continue;}
-    if(/^\d+$/.test(w)){
-      var v=parseInt(w,10);
-      if(inFrac){fracNum=(fracNum==null?0:fracNum*10)+v;continue;}
-      if(cur!=null&&/^\d{3}$/.test(w)){cur=cur*1000+v;continue;}
-      flush();cur=sg(v);neg=false;continue;
-    }
-    if(w==='ноль'||w==='нуль'){if(cur!=null)zrun++;else{flush();items.push({v:sg(0)});neg=false;}continue;}
-    var x=(NUMW[w]!==undefined)?NUMW[w]:((HUNDW[w]!==undefined)?HUNDW[w]:null);
-    if(x!=null){
-      if(inFrac){fracNum=(fracNum==null?0:fracNum*10)+x;continue;}
-      if(x>=100){
-        if(cur!=null&&cur>0&&cur<100)cur=cur*1000+x;
-        else if(cur!=null&&cur%1000===0)cur+=x;
-        else{if(cur!=null)flush();cur=sg(x);}
-        neg=false;
-      }
-      else if(cur!=null&&x>=20){if(cur>=100&&cur%100===0){cur+=x;}else{flush();cur=sg(x);neg=false;}}
-      else if(cur!=null&&x<10&&cur>=20){cur+=x;}
-      else if(cur!=null){flush();cur=sg(x);neg=false;}
-      else{cur=sg(x);neg=false;}
-      continue;
-    }
-    if(/^тысяч/.test(w)||/^тыщ/.test(w)){
-      cur=(cur==null?1000:cur*1000);
-      var nx=toks[i+1];
-      if(!(nx&&(nx in NUMW||nx in HUNDW||/^\d+$/.test(nx))))flush();
-      continue;
-    }
-    if(w==='целых'||w==='целая'){inFrac=true;intPart=sg(cur||0);cur=null;neg=false;zrun=0;fracNum=null;continue;}
-    if(w==='десятых'||w==='десятая'){if(inFrac&&fracNum!=null){items.push({v:sg((intPart||0)+fracNum/10)});neg=false;}inFrac=false;fracNum=null;intPart=null;continue;}
-    if(w==='сотых'||w==='сотая'){if(inFrac&&fracNum!=null){items.push({v:sg((intPart||0)+fracNum/100)});neg=false;}inFrac=false;fracNum=null;intPart=null;continue;}
-    flush();
-  }
-  flush();
-  return items;
-}
-</script>
-<script>
-/* ===== Патч 11: диагностика озвучки + текстовый резерв ===== */
-(function(){
-  function ttsReport(){
-    if(!hasDoc)return;
-    var el=document.getElementById('micState');
-    if(!el)return;
-    var lines=[];
-    if(typeof speechSynthesis==='undefined'){
-      lines.push('TTS: отсутствует (WebView без синтеза речи)');
-    }else{
-      var vs=[];
-      try{vs=speechSynthesis.getVoices()||[];}catch(e){}
-      var ru=vs.filter(function(v){return /^ru/i.test(v.lang||'')||/рус|ru/i.test(v.name||'');});
-      lines.push('TTS: есть · голосов: '+vs.length+' · русских: '+ru.length+(ru.length?(' («'+ru[0].name+'»)'):''));
-    }
-    lines.push('озвучка в настройках: '+(typeof S!=='undefined'&&S.voice?'вкл':'выкл'));
-    el.textContent='Нажмите и говорите · '+lines.join(' · ');
-  }
-  setTimeout(ttsReport,800);
-  if(typeof speechSynthesis!=='undefined'&&speechSynthesis.addEventListener){
-    speechSynthesis.addEventListener('voiceschanged',ttsReport);
-  }
-  /* если синтеза нет — хотя бы показываем текст озвучки крупно в строке «Команда:» */
-  if(typeof speak==='function'){
-    var orig=speak;
-    window.speak=function(text){
-      try{
-        if(typeof speechSynthesis==='undefined'){
-          var vc=document.getElementById('voiceCmd');
-          if(vc)vc.textContent='🔊 '+String(text||'');
-          return;
-        }
-      }catch(e){}
-      return orig.apply(this,arguments);
-    };
-  }
-})();
-</script>
-<script>
-/* ===== Патч 12: озвучка через нативный Android TTS ===== */
-(function(){
-  function nativeSpeak(){
-    try{
-      if(window.AndroidSpeech&&AndroidSpeech.speakText)return true;
-    }catch(e){}
-    return false;
-  }
-  if(typeof speak==='function'){
-    var orig=speak;
-    window.speak=function(text){
-      if(nativeSpeak()){
-        try{
-          var rate=1;try{rate=parseFloat(S&&S.rate)||1;}catch(e){}
-          AndroidSpeech.speakText(String(text||''),rate);
-          var vc=document.getElementById('voiceCmd');
-          if(vc&&String(text||'').length>60)vc.textContent='🔊 '+String(text);
-          return;
-        }catch(e){}
-      }
-      return orig.apply(this,arguments);
-    };
-  }
-  /* статус в строке под микрофоном */
-  setTimeout(function(){
-    if(!hasDoc)return;
-    var el=document.getElementById('micState');
-    if(el&&/TTS: отсутствует/.test(el.textContent||'')){
-      el.textContent='Нажмите и говорите · озвучка: нативный Android TTS';
-    }
-  },1200);
-})();
-</script>
-<script>
-/* ===== Патч 13: лаконичная озвучка — сжимает фразы до сути ===== */
-(function(){
-  if(typeof speak!=='function')return;
-  var orig=speak;
-  window.speak=function(text){
-    var t=String(text||'');
-    t=t.replace(/^Принято: /,'')
-       .replace(/ Лишние числа[^.]*\./g,'')
-       .replace(/ Следующее поле: ([^.—]+?) — скажите «дальше» или назовите его\./g,' Дальше: $1.')
-       .replace(/Все поля заполнены\. Скажите: посчитать\./g,'Готово. Посчитать?')
-       .replace(/Поле: (.+?)\. Назовите число\./g,'$1.')
-       .replace(/Поле стёрто\. Назовите число\./g,'Стёрто. Число?')
-       .replace(/Не расслышала числа\. Скажите число, «дальше» или название поля\./g,'Повторите число.')
-       .replace(/Не поняла значения\. Назовите поле — икс, игрек, даль, угол — и число\./g,'Назовите поле и число.')
-       .replace(/Поля очищены\. Первое поле: (.+?)\./g,'Очищено. Первое: $1.')
-       .replace(/Поле: (.+?)\. Назовите число\.$/g,'$1.');
-    t=t.replace(/\s+/g,' ').trim();
-    if(!t)return;
-    return orig.call(this,t);
-  };
-})();
-</script>
-<script>
-/* ===== Патч 15: скрытая команда «голос» — нечёткое распознавание ===== */
-(function(){
-  if(typeof handleTranscript!=='function')return;
-  var orig=handleTranscript;
-  var TRIG=['голос','глас','голас','галос','гласс','колос','волос','голось'];
-  function isTrig(s){
-    var t=String(s||'').toLowerCase().replace(/ё/g,'е').replace(/[^а-я\s]/g,' ').trim();
-    if(!t||/\d/.test(t))return false;
-    var w=t.split(/\s+/);
-    if(w.length>3)return false;                 /* «игрек голос» не триггерит */
-    var f=w[0];
-    if(/^гол[оа]с/.test(f))return true;         /* голос, голас, голосах… */
-    for(var i=0;i<TRIG.length;i++){
-      if(f===TRIG[i])return true;
-      if(typeof v6Sim==='function'&&f.length>=4&&v6Sim(f,TRIG[i])<=1)return true;
-    }
-    return false;
-  }
-  window.handleTranscript=function(text){
-    if(isTrig(text)){
-      try{window.speak('Я слушаю вас, мой бог войны');}catch(e){}
-      return;
-    }
-    return orig.call(this,text);
-  };
-})();
-</script>
-<style>
-/* ===== Патч 16: фоновое фото ===== */
-html, body{
-  background:url("background.jpg") center center / cover no-repeat fixed #223 !important;
-}
-/* лёгкая вуаль, чтобы фото не спорило с карточками */
-body::before{
-  content:"";
-  position:fixed; inset:0;
-  background:rgba(10,20,35,.35);
-  pointer-events:none;
-  z-index:0;
-}
-#app, main, section, .card, [class*="card"]{
-  position:relative;
-  z-index:1;
-}
-</style>
 <script>
 /* ===== Патч 17: режимы задач меняют поля; озвучка отключается и не слышит себя ===== */
 (function(){
@@ -1676,99 +1176,7 @@ if(tf){
     }
   };
   tf.addEventListener('change',rerender);
-  tf.addEventListener('input',rerender);
 }
-
-/* 2. Финальная озвучка: уважает настройку, глушит микрофон во время речи */
-var lastSpeakEnd=0,vGuard2=null;
-function speakFinal(text,then){
-  var fin=false,played=false;
-  var done=function(){
-    if(fin)return;fin=true;
-    if(vGuard2){clearTimeout(vGuard2);vGuard2=null;}
-    if(played)lastSpeakEnd=Date.now();
-    speakingNow=false;
-    if(then)then();
-    setTimeout(maybeResume,700);
-  };
-  if(typeof speechSynthesis==='undefined'||typeof SpeechSynthesisUtterance==='undefined'||!S.voice){
-    done();return;
-  }
-  try{
-    try{if(rec&&recOn){rec.onend=null;rec.onerror=null;rec.onresult=null;rec.stop();recOn=false;
-      var mb=document.getElementById('micBtn');if(mb)mb.classList.remove('on');}}catch(e){}
-    speechSynthesis.cancel();
-    var u=new SpeechSynthesisUtterance(text);
-    u.lang='ru-RU';u.rate=+S.rate||1;
-    u.onend=u.onerror=done;
-    speakingNow=true;played=true;
-    speechSynthesis.speak(u);
-    /* резервный таймер с запасом: микрофон не поднимется, пока звучит речь */
-    var est=Math.max(3000,Math.min(20000,800+(String(text).length*75)/(+S.rate||1)));
-    vGuard2=setTimeout(done,est);
-  }catch(e){done();}
-}
-window.speak=speakFinal;
-
-/* 3. Эхо-фильтр: 1.5 секунды после речи распознанное игнорируется */
-(function(){
-  var orig=(typeof handleTranscript==='function')?handleTranscript:null;
-  if(!orig)return;
-  var wrapped=function(text){
-    if(Date.now()-lastSpeakEnd<1500){maybeResume();return;}
-    return orig.apply(this,arguments);
-  };
-  window.handleTranscript=wrapped;
-})();
-})();
-</script>
-<script>
-/* ===== Патч 18: озвучка снова работает (исправление патча 17) ===== */
-(function(){
-'use strict';
-if(typeof hasDoc==='undefined'||!hasDoc)return;
-var lastSpeakEnd=0,vGuard3=null;
-function speakFixed(text,then){
-  var fin=false,played=false;
-  var done=function(){
-    if(fin)return;fin=true;
-    if(vGuard3){clearTimeout(vGuard3);vGuard3=null;}
-    if(played)lastSpeakEnd=Date.now();
-    speakingNow=false;
-    if(then)then();
-    setTimeout(maybeResume,700);
-  };
-  if(typeof speechSynthesis==='undefined'||!S.voice){done();return;}
-  /* глушим микрофон на время речи */
-  try{
-    if(typeof rec!=='undefined'&&rec&&recOn){rec.onend=null;rec.onerror=null;rec.onresult=null;rec.stop();recOn=false;
-      var mb=document.getElementById('micBtn');if(mb)mb.classList.remove('on');}
-  }catch(e){}
-  try{speechSynthesis.cancel();}catch(e){}
-  speakingNow=true;played=true;
-  /* задержка 150 мс: без неё Android глушит только что отменённую очередь */
-  setTimeout(function(){
-    try{
-      var u=new SpeechSynthesisUtterance(text);
-      u.lang='ru-RU';u.rate=+S.rate||1;
-      u.onend=done;u.onerror=done;
-      speechSynthesis.speak(u);
-      var est=Math.max(3000,Math.min(20000,1000+(String(text).length*75)/(+S.rate||1)));
-      vGuard3=setTimeout(done,est);
-    }catch(e){done();}
-  },150);
-}
-window.speak=speakFixed;
-
-/* эхо-фильтр заново, теперь от свежего времени конца речи */
-(function(){
-  var orig=(typeof handleTranscript==='function')?handleTranscript:null;
-  if(!orig)return;
-  window.handleTranscript=function(text){
-    if(Date.now()-lastSpeakEnd<1500){maybeResume();return;}
-    return orig.apply(this,arguments);
-  };
-})();
 })();
 </script>
 <script>
@@ -1900,81 +1308,6 @@ window.speak=function(text,then){
   }
   return BASE.call(this,compress(String(text||'')),then);
 };
-})();
-</script>
-<script>
-/* ===== Патч 21: Высоты — правильный порядок (превышение/отметка) и поправка только при угле > 3-00 ===== */
-(function(){
-'use strict';
-if(typeof hasDoc==='undefined'||!hasDoc)return;
-function solveHgtFix(v){
-  const Hmy=num(v.hH);
-  const addH=function(txt,B){
-    if(isFinite(Hmy)){
-      txt+='\nПревышение относительно вашей точки: +'+fmtM(B)+' м'
-          +'\nОтметка объекта: '+fmtM(Hmy+B)+' м';
-    }
-    return txt;
-  };
-  if((v.hMode||'dist')==='dist'){
-    const D=num(v.hD),ang=parseAngle(v.hA);
-    if(!(D>0)||isNaN(ang))return{err:'Заполните дальность и угол на объект.'};
-    let B,txt='Высоты:\n';
-    if(S.units==='mil'){
-      const dels=ang/0.06;
-      const B1=D*dels/1000;
-      if(dels>300){B=B1*1.05;txt+='Высота объекта (по формуле тысячных): '+fmtM(B1)+' м\nС поправкой +5%: '+fmtM(B)+' м';}
-      else{B=B1;txt+='Высота объекта: '+fmtM(B)+' м (угол меньше 3-00 — без поправки)';}
-    }else{
-      B=D*Math.tan(ang*D2R);
-      txt+='Высота объекта: '+fmtM(B)+' м';
-    }
-    txt=addH(txt,B);
-    txt+='\nДальность: '+fmtM(D)+' м; угол: '+fmtAngle(ang);
-    return{ok:true,html:txt,voice:'Высота объекта '+fmtM(B)+' метров'};
-  }else{
-    const size=num(v.hS),ang=parseAngle(v.hA);
-    const ang2raw=String(v.hA2==null?'':v.hA2).trim();
-    const hasA2=ang2raw!==''&&isFinite(parseAngle(ang2raw));
-    const ang2=hasA2?parseAngle(ang2raw):NaN;
-    if(!(size>0)||isNaN(ang))return{err:'Заполните размер предмета и угол на него.'};
-    let D1,D2,corr=false;
-    if(S.units==='mil'){
-      const dels=ang/0.06;
-      D1=size*1000/dels;
-      if(dels>300){D2=D1*0.95;corr=true;}
-      else D2=D1;
-    }else{D1=D2=size/Math.tan(ang*D2R);}
-    let Bobj;
-    if(hasA2){
-      if(S.units==='mil'){const dels2=ang2/0.06;Bobj=D2*dels2/1000*(dels2>300?1.05:1);}
-      else Bobj=D2*Math.tan(ang2*D2R);
-    }else Bobj=size;
-    let txt='Высоты (по известному размеру):\nДальность: по формуле '+fmtM(D1)+' м'
-      +(corr?', с поправкой −5%: '+fmtM(D2)+' м':' (угол меньше 3-00 — без поправки)');
-    txt+='\nВысота объекта: '+fmtM(Bobj)+' м';
-    txt=addH(txt,Bobj);
-    txt+='\nУглы: на предмет '+fmtAngle(ang)+(hasA2?', на объект '+fmtAngle(ang2):'');
-    return{ok:true,html:txt,voice:'Высота объекта '+fmtM(Bobj)+' метров'};
-  }
-}
-try{if(typeof SOLVE!=='undefined'&&SOLVE)SOLVE.hgt=solveHgtFix;}catch(e){}
-/* обновить описание и подсказку задачи */
-try{if(typeof TASKS!=='undefined'&&TASKS&&TASKS.hgt)TASKS.hgt.desc='Высота объекта по формуле тысячных (поправка +5% — только при углах больше 3-00) и превышение.';}catch(e){}
-try{
-  const origRender=window.renderTask;
-  if(typeof origRender==='function'){
-    window.renderTask=function(){
-      try{origRender.apply(this,arguments);}catch(e){}
-      try{
-        if(curTask==='hgt'){
-          const el=document.getElementById('taskForm');
-          if(el){const hs=el.querySelectorAll('.hint');if(hs.length)hs[hs.length-1].innerHTML='В = Д × У / 1000; поправка +5% (коэффициент 1,05) — только при углах больше 3-00. Превышение = высота объекта. Отметка объекта = своя высота + превышение.';}
-        }
-      }catch(e){}
-    };
-  }
-}catch(e){}
 })();
 </script>
 <script>
@@ -2233,7 +1566,7 @@ if(navEl&&mainEl&&!document.getElementById('tab-ref')){
    +'<div class="hint"><b>В = Д × У / 1000</b> — размер или высота объекта по дальности и углу.</div>'
    +'<div class="hint">Поправка при углах больше 3-00: к высоте +5% (коэффициент 1,05), к дальности −5% (0,95).</div>'
    +'<div class="hint"><b>Типовые размеры предметов:</b></div>'
-   +'<div class="hint">человек — 1,7 м · мотоцикл — 2 м · легковой автомобиль — 4,5 м · грузовой — 6,5 м · танк — 7 м (длина) · БТР — 6 м · орудие — 4 м · столб связи — 6–8 м · одноэтажный дом — 5 м · двухэтажный — 8 м · дерево — 15–20 м · железнодорожный вагон — 25 м.</div>'
+   +'<div class="hint">человек — 1,7 м · мотоцикл — 2 м · легковой автомобиль — 4,5 м · грузовой — 6,5 м · столб связи — 6–8 м · одноэтажный дом — 5 м · двухэтажный — 8 м · дерево — 15–20 м · железнодорожный вагон — 25 м.</div>'
    +'<div class="hint">Пример: столб (6 м) под углом 0-15 → Д = 6×1000/15 = 400 м.</div>'
    +'</div>'
    +'<div class="card"><h3>🎯 Тренажёр</h3>'
@@ -2252,84 +1585,10 @@ if(navEl&&mainEl&&!document.getElementById('tab-ref')){
   mainEl.appendChild(sec);
   var nb2=document.createElement('button');nb2.dataset.tab='ref';
   nb2.innerHTML='<span class="ic">📚</span>Справка';
-  nb2.addEventListener('click',function(){
-    document.querySelectorAll('main .tab').forEach(function(t){t.classList.toggle('on',t.id==='tab-ref');});
-    document.querySelectorAll('nav button').forEach(function(b){b.classList.toggle('on',b.dataset.tab==='ref');});
-    try{window.scrollTo(0,0);}catch(e){}
-  });
+  nb2.addEventListener('click',()=>showTab('ref'));
   navEl.appendChild(nb2);
 }
 
-/* ---------- 10. Тренажёр: логика ---------- */
-function rndInt(a,b){return a+Math.floor(Math.random()*(b-a+1));}
-function fmtMils(m){m=((m%6000)+6000)%6000;return Math.floor(m/100)+'-'+String(m%100).padStart(2,'0');}
-var trQ=null;
-function trOutShow(){var o=document.getElementById('trOut');o.style.display='block';}
-function trNew(){
-  var mode=document.getElementById('trMode').value,q=document.getElementById('trQ'),w2=document.getElementById('trW2');
-  var o=document.getElementById('trOut');o.style.display='none';o.textContent='';
-  document.getElementById('trA1').value='';document.getElementById('trA2').value='';
-  document.getElementById('trL1').textContent='Ответ 1';
-  w2.style.display='';
-  if(mode==='inv'){
-    var x1=rndInt(1000,40000),y1=rndInt(1000,40000);
-    var dx=rndInt(-8000,8000),dy=rndInt(-8000,8000);
-    if(Math.abs(dx)<300)dx=300*Math.sign(dx||1);
-    if(Math.abs(dy)<300)dy=300*Math.sign(dy||1);
-    var d=Math.hypot(dx,dy),a=Math.atan2(dy,dx)*R2D;if(a<0)a+=360;
-    var mils=Math.round(a/0.06)%6000;
-    trQ={mode:'inv',x1:x1,y1:y1,x2:x1+dx,y2:y1+dy,d:Math.round(d),mils:mils};
-    q.innerHTML='Пункт A: X='+x1+', Y='+y1+'<br>Пункт B: X='+(x1+dx)+', Y='+(y1+dy)
-      +'<div class="hint">Найдите дирекционный угол (формат 12-50 или 1250) и дальность (м). Угол — в поле «Ответ 1», дальность — в «Ответ 2».</div>';
-  }else if(mode==='mil'){
-    var dels=rndInt(50,5950),deg=+(dels*0.06).toFixed(2);
-    if(Math.random()<0.5){trQ={mode:'mil',ans:deg,tol:0.05};q.textContent='Сколько градусов в '+fmtMils(dels)+' делений?';}
-    else{trQ={mode:'mil',ans:dels,tol:1};q.textContent='Сколько делений в '+deg+'°?';}
-    w2.style.display='none';
-  }else{
-    if(Math.random()<0.5){
-      var D=rndInt(300,5000),Ssz=rndInt(2,30);
-      var ang=Math.round(Ssz*1000/D);
-      trQ={mode:'mil2',kind:'ang',ans:ang,D:D,S:Ssz};
-      q.innerHTML='Дальность '+D+' м, размер предмета '+Ssz+' м.<div class="hint">Угол на предмет в делениях? (можно числом: 25 или 0-25)</div>';
-    }else{
-      var ang2=rndInt(5,600),Ssz2=rndInt(2,30);
-      var Dd=Math.round(Ssz2*1000/ang2);
-      trQ={mode:'mil2',kind:'D',ans:Dd,S:Ssz2,ang:ang2};
-      q.innerHTML='Размер предмета '+Ssz2+' м, угол на него '+fmtMils(ang2)+' делений.<div class="hint">Дальность до предмета в метрах?</div>';
-    }
-    w2.style.display='none';
-  }
-}
-function trCheck(){
-  var o=document.getElementById('trOut');trOutShow();
-  if(!trQ){o.textContent='Сначала нажмите «Новая задача».';return;}
-  var v1=num(document.getElementById('trA1').value),
-      a2el=document.getElementById('trA2'),v2=num(a2el.value);
-  if(trQ.mode==='inv'){
-    if(isNaN(v1)||isNaN(v2)){o.textContent='Введите оба ответа.';return;}
-    var uM=Math.round(((parseAngle(document.getElementById('trA1').value)||0)/0.06))%6000;
-    var okA=Math.abs(uM-trQ.mils)<=3,
-        okD=Math.abs(v2-trQ.d)<=Math.max(5,trQ.d*0.005);
-    o.textContent=(okA&&okD?'Верно! ':'Ошибка. ')
-      +'Разбор: dY = '+trQ.y2+'−'+trQ.y1+' = '+(trQ.y2-trQ.y1)+'; dX = '+trQ.x2+'−'+trQ.x1+' = '+(trQ.x2-trQ.x1)
-      +'; угол = атан2(dY, dX) = '+fmtMils(trQ.mils)+' дел.; дальность = корень(dX²+dY²) = '+trQ.d+' м.'
-      +(okA?'':(' Ваш угол: '+fmtMils(uM)+'.'))+(okD?'':(' Ваша дальность: '+v2+' м.'));
-  }else if(trQ.mode==='mil'){
-    if(isNaN(v1)){o.textContent='Введите ответ.';return;}
-    var ok=Math.abs(v1-trQ.ans)<=trQ.ans*0.01+0.01;
-    o.textContent=(ok?'Верно! ':'Ошибка. ')+'Правильный ответ: '+trQ.ans+(trQ.tol===1?' дел.':'°')+'. Перевод: 1 деление = 0,06°.';
-  }else{
-    if(isNaN(v1)){o.textContent='Введите ответ.';return;}
-    var ok2=Math.abs(v1-trQ.ans)<=Math.max(2,trQ.ans*0.02);
-    if(trQ.kind==='ang')o.textContent=(ok2?'Верно! ':'Ошибка. ')+'Разбор: У = В×1000/Д = '+trQ.S+'×1000/'+trQ.D+' = '+trQ.ans+' дел. ('+fmtMils(trQ.ans)+')';
-    else o.textContent=(ok2?'Верно! ':'Ошибка. ')+'Разбор: Д = В×1000/У = '+trQ.S+'×1000/'+trQ.ang+' = '+trQ.ans+' м.';
-  }
-}
-document.addEventListener('click',function(e){
-  if(e.target.id==='trNew')trNew();
-  if(e.target.id==='trCheck')trCheck();
-});
 })();
 </script>
 <script>
@@ -2423,238 +1682,6 @@ if(typeof p23RB==='function'){
 }
 attachBmActs();setTimeout(attachBmActs,400);
 
-/* ---------- 4. Сворачивание карточек: прямая привязка к каждому заголовку ---------- */
-function attachFold(){
-  document.querySelectorAll('.card > h3').forEach(function(h){
-    if(h.__p23fold)return;h.__p23fold=true;
-    h.addEventListener('click',function(ev){ev.stopImmediatePropagation();h.parentElement.classList.toggle('fold');});
-  });
-}
-attachFold();
-var p23RT=window.renderTask;
-if(typeof p23RT==='function'){window.renderTask=function(){p23RT();setTimeout(attachFold,0);};}
-setTimeout(attachFold,400);
-
-/* ---------- 5. Тренажёр: исправленные проверки и раздельные режимы перевода ---------- */
-function fmtMils23(m){m=((m%6000)+6000)%6000;return Math.floor(m/100)+'-'+String(m%100).padStart(2,'0');}
-function delsFromInput(raw){
-  raw=String(raw||'').trim().replace(',','.');
-  var dash=raw.match(/^(\d+)[-–](\d{1,3})$/);
-  if(dash)return parseInt(dash[1])*100+parseInt(dash[2]);
-  if(/^\d+(\.\d+)?$/.test(raw))return parseFloat(raw);
-  return NaN;
-}
-var sel=document.getElementById('trMode');
-if(sel){
-  sel.innerHTML='<option value="inv">Обратная задача: угол и дальность</option>'
-   +'<option value="d2m">Прямая: градусы → деления</option>'
-   +'<option value="m2d">Обратная: деления → градусы</option>'
-   +'<option value="mil2">Формула тысячной: угол или дальность</option>';
-}
-function rnd23(a,b){return a+Math.floor(Math.random()*(b-a+1));}
-var trQ23=null;
-function trNew23(){
-  var q=document.getElementById('trQ'),w2=document.getElementById('trW2'),
-      o=document.getElementById('trOut'),mode=sel?sel.value:'inv';
-  o.style.display='none';o.textContent='';
-  document.getElementById('trA1').value='';document.getElementById('trA2').value='';
-  document.getElementById('trL1').textContent='Ответ 1';w2.style.display='';
-  if(mode==='inv'){
-    var x1=rnd23(1000,40000),y1=rnd23(1000,40000),
-        dx=rnd23(-8000,8000),dy=rnd23(-8000,8000);
-    if(Math.abs(dx)<300)dx=300*(dx<0?-1:1);if(Math.abs(dy)<300)dy=300*(dy<0?-1:1);
-    var d=Math.hypot(dx,dy),a=Math.atan2(dy,dx)*R2D;if(a<0)a+=360;
-    trQ23={mode:'inv',x1:x1,y1:y1,x2:x1+dx,y2:y1+dy,d:Math.round(d),mils:Math.round(a/0.06)%6000};
-    q.innerHTML='Пункт A: X='+x1+', Y='+y1+'<br>Пункт B: X='+(x1+dx)+', Y='+(y1+dy)
-      +'<div class="hint">Найдите дирекционный угол (формат 21-03 или 2103) и дальность (м). Угол — в «Ответ 1», дальность — в «Ответ 2».</div>';
-  }else if(mode==='d2m'){
-    var dd=rnd23(50,5950),deg=+(dd*0.06).toFixed(2);
-    trQ23={mode:'d2m',dels:dd,deg:deg};
-    q.innerHTML='Переведите в деления угломера: <b>'+deg+'°</b><div class="hint">Ответ числом (например 762) или в формате 12-62.</div>';
-    w2.style.display='none';
-  }else if(mode==='m2d'){
-    var dm=rnd23(50,5950);
-    trQ23={mode:'m2d',dels:dm};
-    q.innerHTML='Переведите в градусы: <b>'+fmtMils23(dm)+' дел.</b><div class="hint">Ответ в градусах, например 45.7.</div>';
-    w2.style.display='none';
-  }else{
-    if(Math.random()<0.5){
-      var D=rnd23(300,5000),Sz=rnd23(2,30),ang=Math.round(Sz*1000/D);
-      trQ23={mode:'mil2',kind:'ang',ans:ang,D:D,S:Sz};
-      q.innerHTML='Дальность '+D+' м, размер предмета '+Sz+' м.<div class="hint">Угол на предмет в делениях? Можно «0-06» или числом: 6.</div>';
-    }else{
-      var a2=rnd23(5,600),Sz2=rnd23(2,30),D2=Math.round(Sz2*1000/a2);
-      trQ23={mode:'mil2',kind:'D',ans:D2,S:Sz2,ang:a2};
-      q.innerHTML='Размер предмета '+Sz2+' м, угол на него '+fmtMils23(a2)+' дел.<div class="hint">Дальность в метрах?</div>';
-    }
-    w2.style.display='none';
-  }
-}
-function trCheck23(){
-  var o=document.getElementById('trOut');o.style.display='block';
-  if(!trQ23){o.textContent='Сначала нажмите «Новая задача».';return;}
-  var raw1=document.getElementById('trA1').value,v2=num(document.getElementById('trA2').value);
-  if(trQ23.mode==='inv'){
-    var uDeg=parseAngle(raw1),uM=isFinite(uDeg)?Math.round(uDeg/0.06)%6000:NaN;
-    if(isNaN(uM)||isNaN(v2)){o.textContent='Введите оба ответа: угол (например 21-03) и дальность.';return;}
-    var okA=Math.abs(uM-trQ23.mils)<=3,okD=Math.abs(v2-trQ23.d)<=Math.max(5,trQ23.d*0.005);
-    o.textContent=(okA&&okD?'Верно! ':'Ошибка. ')
-      +'Разбор: dY = '+trQ23.y2+'−'+trQ23.y1+' = '+(trQ23.y2-trQ23.y1)+'; dX = '+trQ23.x2+'−'+trQ23.x1+' = '+(trQ23.x2-trQ23.x1)
-      +'; угол = атан2(dY, dX) = '+fmtMils23(trQ23.mils)+' дел.; дальность = корень(dX²+dY²) = '+trQ23.d+' м.'
-      +(okA?'':' Ваш угол: '+fmtMils23(uM)+'.')+(okD?'':' Ваша дальность: '+v2+' м.');
-  }else if(trQ23.mode==='d2m'){
-    var uD=delsFromInput(raw1);
-    if(isNaN(uD)){o.textContent='Введите ответ числом или в формате 12-62.';return;}
-    var ok1=Math.abs(uD-trQ23.dels)<=2;
-    o.textContent=(ok1?'Верно! ':'Ошибка. ')+'Разбор: деления = градусы / 0,06 = '+trQ23.deg+' / 0,06 = '+trQ23.dels+' дел. ('+fmtMils23(trQ23.dels)+').'
-      +(ok1?'':' Ваш ответ: '+uD+' дел.');
-  }else if(trQ23.mode==='m2d'){
-    var uDg;
-    if(String(raw1).trim().match(/^\d+[-–]\d{1,3}$/)){var dd=delsFromInput(raw1);uDg=dd*0.06;}
-    else uDg=num(raw1);
-    if(isNaN(uDg)){o.textContent='Введите градусы числом.';return;}
-    var corr=trQ23.dels*0.06,ok2=Math.abs(uDg-corr)<=0.05;
-    o.textContent=(ok2?'Верно! ':'Ошибка. ')+'Разбор: градусы = деления × 0,06 = '+trQ23.dels+' × 0,06 = '+(+corr.toFixed(2))+'°.'
-      +(ok2?'':' Ваш ответ: '+uDg+'°.');
-  }else{
-    if(isNaN(num(raw1))){o.textContent='Введите ответ.';return;}
-    if(trQ23.kind==='ang'){
-      var uDels=delsFromInput(raw1);
-      if(isNaN(uDels)){o.textContent='Введите угол: числом или в формате 0-06.';return;}
-      var ok3=Math.abs(uDels-trQ23.ans)<=1;
-      o.textContent=(ok3?'Верно! ':'Ошибка. ')+'Разбор: У = В×1000/Д = '+trQ23.S+'×1000/'+trQ23.D+' = '+trQ23.ans+' дел. ('+fmtMils23(trQ23.ans)+').'
-        +(ok3?'':' Ваш ответ: '+uDels+' дел.');
-    }else{
-      var v1=num(raw1),ok4=Math.abs(v1-trQ23.ans)<=Math.max(2,trQ23.ans*0.02);
-      o.textContent=(ok4?'Верно! ':'Ошибка. ')+'Разбор: Д = В×1000/У = '+trQ23.S+'×1000/'+trQ23.ang+' = '+trQ23.ans+' м.'
-        +(ok4?'':' Ваш ответ: '+v1+' м.');
-    }
-  }
-}
-document.addEventListener('click',function(e){
-  if(e.target.id==='trNew'){e.stopPropagation();trNew23();}
-  if(e.target.id==='trCheck'){e.stopPropagation();trCheck23();}
-},true);
-})();
-</script>
-<script>
-/* ===== Патч 25: тренажёр — обратная задача строго в сокращённых координатах ===== */
-(function(){
-'use strict';
-if(typeof hasDoc==='undefined'||!hasDoc)return;
-
-/* подменяем кнопки новыми id — старые обработчики патчей 22–23 на них не сработают */
-var oldN=document.getElementById('trNew');
-if(oldN){var bn=document.createElement('button');bn.className='btn sec';bn.id='trNew25';bn.textContent='Новая задача';oldN.replaceWith(bn);}
-var oldC=document.getElementById('trCheck');
-if(oldC){var bc=document.createElement('button');bc.className='btn';bc.id='trCheck25';bc.textContent='Проверить';oldC.replaceWith(bc);}
-
-/* уточняем подписи режимов */
-var sel=document.getElementById('trMode');
-if(sel){
-  var keep=sel.value||'inv';
-  sel.innerHTML='<option value="inv">Обратная задача по двум пунктам: угол и дальность</option>'
-   +'<option value="d2m">Прямая: градусы → деления</option>'
-   +'<option value="m2d">Обратная: деления → градусы</option>'
-   +'<option value="mil2">Формула тысячной: угол или дальность</option>';
-  sel.value=(['inv','d2m','m2d','mil2'].indexOf(keep)>=0)?keep:'inv';
-}
-
-function rnd25(a,b){return a+Math.floor(Math.random()*(b-a+1));}
-function fmtMils25(m){m=((m%6000)+6000)%6000;return Math.floor(m/100)+'-'+String(m%100).padStart(2,'0');}
-function dels25(raw){
-  raw=String(raw||'').trim().replace(',','.');
-  var m=raw.match(/^(\d+)[-–](\d{1,3})$/);
-  if(m)return parseInt(m[1])*100+parseInt(m[2]);
-  if(/^\d+(\.\d+)?$/.test(raw))return parseFloat(raw);
-  return NaN;
-}
-function setLbl25(l1,l2){
-  var L=document.getElementById('trL1');if(L)L.textContent=l1;
-  var W=document.getElementById('trW2');
-  if(W){W.style.display=l2?'':'none';var LL=W.querySelector('label');if(LL)LL.textContent=l2||'';}
-}
-
-var trQ25=null;
-function trNew25(){
-  var q=document.getElementById('trQ'),o=document.getElementById('trOut');
-  var mode=sel?sel.value:'inv';
-  o.style.display='none';o.textContent='';
-  document.getElementById('trA1').value='';document.getElementById('trA2').value='';
-  if(mode==='inv'){
-    setLbl25('Дир. угол (например 21-03)','Дальность (м)');
-    var xA=rnd25(10000,89999),yA=rnd25(10000,89999);
-    var dx=rnd25(-9000,9000),dy=rnd25(-9000,9000);
-    if(Math.abs(dx)<400)dx=400*(dx<0?-1:1);
-    if(Math.abs(dy)<400)dy=400*(dy<0?-1:1);
-    var d=Math.hypot(dx,dy),a=Math.atan2(dy,dx)*R2D;if(a<0)a+=360;
-    trQ25={mode:'inv',xA:xA,yA:yA,xB:xA+dx,yB:yA+dy,d:Math.round(d),mils:Math.round(a/0.06)%6000};
-    q.innerHTML='Пункт A: X '+trQ25.xA+' · Y '+trQ25.yA+'<br>Пункт B: X '+trQ25.xB+' · Y '+trQ25.yB
-      +'<div class="hint">Координаты сокращённые. Найдите дирекционный угол (формат 21-03 или 2103) и дальность (м). Угол — в «Ответ 1», дальность — в «Ответ 2».</div>';
-  }else if(mode==='d2m'){
-    setLbl25('Деления (например 762 или 12-62)','');
-    var dd=rnd25(50,5950),deg=+(dd*0.06).toFixed(2);
-    trQ25={mode:'d2m',dels:dd,deg:deg};
-    q.innerHTML='Переведите в деления угломера: <b>'+deg+'°</b><div class="hint">Ответ числом (например 762) или в формате 12-62.</div>';
-  }else if(mode==='m2d'){
-    setLbl25('Градусы (например 45.7)','');
-    var dm=rnd25(50,5950);
-    trQ25={mode:'m2d',dels:dm};
-    q.innerHTML='Переведите в градусы: <b>'+fmtMils25(dm)+' дел.</b><div class="hint">Ответ в градусах, например 45.7.</div>';
-  }else{
-    setLbl25('Ответ','');
-    if(Math.random()<0.5){
-      var D=rnd25(300,5000),Sz=rnd25(2,30),ang=Math.round(Sz*1000/D);
-      trQ25={mode:'mil2',kind:'ang',ans:ang,D:D,S:Sz};
-      q.innerHTML='Дальность '+D+' м, размер предмета '+Sz+' м.<div class="hint">Угол на предмет? Можно «0-06» или числом: 6.</div>';
-    }else{
-      var a2=rnd25(5,600),Sz2=rnd25(2,30),D2=Math.round(Sz2*1000/a2);
-      trQ25={mode:'mil2',kind:'D',ans:D2,S:Sz2,ang:a2};
-      q.innerHTML='Размер предмета '+Sz2+' м, угол на него '+fmtMils25(a2)+' дел.<div class="hint">Дальность в метрах?</div>';
-    }
-  }
-}
-function trCheck25(){
-  var o=document.getElementById('trOut');o.style.display='block';
-  if(!trQ25){o.textContent='Сначала нажмите «Новая задача».';return;}
-  var raw1=document.getElementById('trA1').value,v2=num(document.getElementById('trA2').value);
-  if(trQ25.mode==='inv'){
-    var uDeg=parseAngle(raw1),uM=isFinite(uDeg)?Math.round(uDeg/0.06)%6000:NaN;
-    if(isNaN(uM)||isNaN(v2)){o.textContent='Введите оба ответа: угол (например 21-03) и дальность.';return;}
-    var okA=Math.abs(uM-trQ25.mils)<=3,okD=Math.abs(v2-trQ25.d)<=Math.max(5,trQ25.d*0.005);
-    o.textContent=(okA&&okD?'Верно! ':'Ошибка. ')
-      +'Разбор: dX = '+trQ25.xB+'−'+trQ25.xA+' = '+(trQ25.xB-trQ25.xA)
-      +'; dY = '+trQ25.yB+'−'+trQ25.yA+' = '+(trQ25.yB-trQ25.yA)
-      +'; угол = атан2(dY, dX) = '+fmtMils25(trQ25.mils)
-      +'; дальность = корень(dX²+dY²) = '+trQ25.d+' м.'
-      +(okA?'':' Ваш угол: '+fmtMils25(uM)+'.')+(okD?'':' Ваша дальность: '+v2+' м.');
-  }else if(trQ25.mode==='d2m'){
-    var uD=dels25(raw1);
-    if(isNaN(uD)){o.textContent='Введите ответ числом или в формате 12-62.';return;}
-    var ok1=Math.abs(uD-trQ25.dels)<=2;
-    o.textContent=(ok1?'Верно! ':'Ошибка. ')+'Разбор: деления = градусы ÷ 0,06 = '+trQ25.deg+' ÷ 0,06 = '+trQ25.dels+' ('+fmtMils25(trQ25.dels)+').'+(ok1?'':' Ваш ответ: '+uD+'.');
-  }else if(trQ25.mode==='m2d'){
-    var uG=/^\d+[-–]\d{1,3}$/.test(String(raw1).trim())?dels25(raw1)*0.06:num(raw1);
-    if(isNaN(uG)){o.textContent='Введите градусы числом.';return;}
-    var corr=trQ25.dels*0.06,ok2=Math.abs(uG-corr)<=0.05;
-    o.textContent=(ok2?'Верно! ':'Ошибка. ')+'Разбор: градусы = деления × 0,06 = '+trQ25.dels+' × 0,06 = '+(+corr.toFixed(2))+'°.'+(ok2?'':' Ваш ответ: '+uG+'°.');
-  }else{
-    if(trQ25.kind==='ang'){
-      var uDe=dels25(raw1);
-      if(isNaN(uDe)){o.textContent='Введите угол: числом или в формате 0-06.';return;}
-      var ok3=Math.abs(uDe-trQ25.ans)<=1;
-      o.textContent=(ok3?'Верно! ':'Ошибка. ')+'Разбор: У = В×1000÷Д = '+trQ25.S+'×1000÷'+trQ25.D+' = '+trQ25.ans+' ('+fmtMils25(trQ25.ans)+').'+(ok3?'':' Ваш ответ: '+uDe+'.');
-    }else{
-      var v1=num(raw1);
-      if(isNaN(v1)){o.textContent='Введите дальность числом.';return;}
-      var ok4=Math.abs(v1-trQ25.ans)<=Math.max(2,trQ25.ans*0.02);
-      o.textContent=(ok4?'Верно! ':'Ошибка. ')+'Разбор: Д = В×1000÷У = '+trQ25.S+'×1000÷'+trQ25.ang+' = '+trQ25.ans+' м.'+(ok4?'':' Ваш ответ: '+v1+' м.');
-    }
-  }
-}
-var bn25=document.getElementById('trNew25'),bc25=document.getElementById('trCheck25');
-if(bn25)bn25.addEventListener('click',trNew25);
-if(bc25)bc25.addEventListener('click',trCheck25);
 })();
 </script>
 <script>
@@ -2847,12 +1874,6 @@ try{
 'use strict';
 if(typeof hasDoc==='undefined'||!hasDoc)return;
 
-/* подменяем кнопки новыми id — обработчики патчей 22–25 на них не сработают */
-var oldN=document.getElementById('trNew25')||document.getElementById('trNew24')||document.getElementById('trNew');
-if(oldN){var bn=document.createElement('button');bn.className='btn sec';bn.id='trNew27';bn.textContent='Новая задача';oldN.replaceWith(bn);}
-var oldC=document.getElementById('trCheck25')||document.getElementById('trCheck24')||document.getElementById('trCheck');
-if(oldC){var bc=document.createElement('button');bc.className='btn';bc.id='trCheck27';bc.textContent='Проверить';oldC.replaceWith(bc);}
-
 /* список режимов: прежние + прямая задача */
 var sel=document.getElementById('trMode');
 if(sel){
@@ -2989,11 +2010,481 @@ function trCheck27(){
     }
   }
 }
-var bn27=document.getElementById('trNew27'),bc27=document.getElementById('trCheck27');
+var bn27=document.getElementById('trNew'),bc27=document.getElementById('trCheck');
 if(bn27)bn27.addEventListener('click',trNew27);
 if(bc27)bc27.addEventListener('click',trCheck27);
 })();
 </script>
 
+<script>
+'use strict';
+
+let lastTestResult = null;
+let testPendingInput = '';
+
+function testNumbers(text){
+  const values = [];
+  const tokens = /[+-]?\d+(?:[.,]\d+)?(?:[-–]\d{2})?|[а-яa-z]+/gi;
+  const numberWords = [];
+  function flushWords(){
+    if (numberWords.length){
+      values.push(...v6Numbers(numberWords.join(' ')).map(item=>item.v ?? 0));
+      numberWords.length = 0;
+    }
+  }
+  for (const [token] of text.matchAll(tokens)){
+    if (/^[+-]?\d/.test(token)){
+      flushWords();
+      values.push(token.replace('–','-').replace(',','.'));
+    }else if (Object.prototype.hasOwnProperty.call(NUMW,token) || Object.prototype.hasOwnProperty.call(HUNDW,token)
+      || /^(тысяч[ауи]?|целых|целая|десятых|сотых|минус)$/.test(token)){
+      numberWords.push(token);
+    }else{
+      flushWords();
+    }
+  }
+  flushWords();
+  return values.map(String);
+}
+
+const testNumberWords = [...Object.keys(NUMW),...Object.keys(HUNDW),'тысяч[ауи]?','целых','целая','десятых','сотых'].join('|');
+const testNumberPattern = String.raw`[-+−]?\d+(?:[.,]\d+)?(?:[-–]\d{2})?|(?:минус\s+)?(?:${testNumberWords})(?![а-я])(?:\s+(?:${testNumberWords})(?![а-я]))*`;
+const testDistanceUnit = 'км|километр[а-я]*|м|метр[а-я]*';
+const testAngleUnit = 'делени[а-я]*|дел\\.?|тысячн[а-я]*';
+const testDegreeUnit = /°|(?:^|[^а-яa-z])(?:градус[а-я]*|град|deg(?:ree)?s?)(?![а-яa-z])/;
+const testSplitAngle = /\s*[-–—]\s*|\s+тире\s+/;
+const testAnglePattern = String.raw`[-+−]?(?:\d{1,2}\s*[-–—]\s*\d{2}|\d{1,2}[ \u00a0\u202f]+\d{2})|(?:${testNumberPattern})\s+тире\s+(?:${testNumberPattern})|${testNumberPattern}`;
+const testGeoFields = {
+  distance:'дальност[а-я]*|расстоян[а-я]*|дистанц[а-я]*|горизонтальн[а-я]*\\s+проложени[а-я]*',
+  azimuth:String.raw`азимут[а-я]*|дирекционн[а-я]*\s+уг[а-я]*|(?<!вертикальн[а-я]*\s+)(?:угол|угл[аеу]|углом)(?!\s+(?:места|наклона)(?![а-я]))`,
+  elevation:'уг[а-я]*\\s+места|уг[а-я]*\\s+наклона|вертикальн[а-я]*\\s+уг[а-я]*|ε|эпсилон'
+};
+const testGeoPoint = 'точк[а-я]*|пункт[а-я]*|т\\.';
+const testWordChars = 'а-яa-z0-9_';
+const testGeoRequests = 'найд[а-я]*|определ[а-я]*|вычисл[а-я]*|расс?чита[а-я]*|посчита[а-я]*|дай|укаж[а-я]*';
+const testTopodata = /топоданн|обратн[а-я]*\s+(?:геодезическ[а-я]*\s+)?задач|(?:^|[^а-я])огз(?![а-я])/;
+const testOwnPosition = /(?:мо[еи]|сво[еи])\s+(?:собственн[а-я]*\s+)?координат|координат[а-я]*\s+(?:мо[еи]й|сво[еи]й|занятой)\s+точк|где\s+я\s+(?:нахожусь|стою)/;
+
+function testReadScalar(value){
+  if (!value) return null;
+  const normalized = value.replace(/−/g,'-');
+  const raw = testNumbers(normalized);
+  return raw.length === 1 && Number.isFinite(Number(raw[0])) ? Number(raw[0]) : null;
+}
+
+function testReadDivisions(value,unit){
+  const normalized = value.replace(/−/g,'-');
+  const sign = /^(?:-|минус\s+)/.test(normalized) ? -1 : 1;
+  const unsigned = normalized.replace(/^(?:[+-]|минус\s+)/,'');
+  const spaced = unsigned.match(/^(\d{1,2})\s+(\d{2})$/);
+  const parts = spaced ? spaced.slice(1) : unsigned.split(testSplitAngle);
+  if (parts.length === 2){
+    const first = testReadScalar(parts[0]);
+    const second = /^нол[ьья]\s+нол[ьья]$/.test(parts[1]) ? 0 : testReadScalar(parts[1]);
+    if (Number.isInteger(first) && first >= 0 && Number.isInteger(second) && second >= 0 && second < 100) {
+      return sign*(first*100+second);
+    }
+    return null;
+  }
+  const whole = testReadScalar(normalized);
+  return unit && Number.isInteger(whole) ? whole : null;
+}
+
+function testFormatDirection(divisions){
+  return formatDivisions(divisions).padStart(5,'0');
+}
+
+function testGeoMeasurement(text,label,unit){
+  const before = `(?:^|[^${testWordChars}])`;
+  const isDistance = label === testGeoFields.distance;
+  const number = isDistance ? String.raw`[-+−]?\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?|${testNumberPattern}` : testAnglePattern;
+  const afterNumber = isDistance ? '' : String.raw`(?![.,-–—]\d|\s*[-–—]\s*\d)`;
+  const measure = `(?<value>${number})${afterNumber}\\s*(?<unit>${unit})(?![${testWordChars}])`;
+  const named = new RegExp(`${before}(?:${label})(?![а-я])\\s*(?:[:=]\\s*|(?:рав[а-я]*|составля[а-я]*)\\s+)?(?<value>${number})${afterNumber}(?![${testWordChars}])(?:\\s*(?<unit>${unit})(?![${testWordChars}]))?`,'g');
+  const labeled = [...text.matchAll(named)];
+  // The angle of elevation and the azimuth can use the same units.
+  const inferred = isDistance
+    ? [...text.matchAll(new RegExp(`${before}${measure}`,'g'))]
+    : label === testGeoFields.azimuth && !new RegExp(`(?:${testGeoFields.elevation})`).test(text)
+      ? [...text.matchAll(new RegExp(`${before}${measure}`,'g'))] : [];
+  const matches = labeled.length ? labeled : inferred;
+  const values = matches.map(({groups:{value,unit=''}})=>{
+    if (isDistance) return testReadScalar(value.replace(/(\d)[ \u00a0\u202f](?=\d{3}(?!\d))/g,'$1')) * (/^к/.test(unit) ? 1000 : 1);
+    return testReadDivisions(value,unit);
+  });
+  const distinct = [...new Set(values)];
+  return {value:distinct.length === 1 ? distinct[0] : null,ambiguous:distinct.length > 1};
+}
+
+function testPointName(name){
+  const clean = name.trim().replace(/ё/g,'е').toLowerCase().replace(/[«»"“”]/g,'').replace(/\s+/g,' ');
+  const number = clean.match(new RegExp(`^(?:(?:${testGeoPoint})\\s*)?(?:номер\\s+|№\\s*)?(\\d+|[а-я]+)$`));
+  if (number && (/^\d+$/.test(number[1]) || /^(?:точк|пункт|т\.)/.test(clean) && Number.isInteger(testReadScalar(number[1])))){
+    return '#' + testReadScalar(number[1]);
+  }
+  return clean;
+}
+
+function testPointMatches(text){
+  const escapePattern = value=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  const knownNames = bookmarks.map(point=>point.name).filter(Boolean)
+    .map(name=>name.toLowerCase().replace(/ё/g,'е').trim()).filter(name=>name && !/^\d+$/.test(name))
+    .sort((a,b)=>b.length-a.length).map(escapePattern);
+  const numberWords = Object.keys(NUMW).join('|');
+  const numbered = `(?:${testGeoPoint})\\s*(?:номер\\s+|№\\s*)?(?:\\d+|${numberWords}|[a-zа-я](?![а-яa-z0-9]))`;
+  const quoted = '[«"“][^»"”]+[»"”]';
+  const namedPoint = `(?:${testGeoPoint})\\s+(?:${quoted}|[а-яa-z][а-яa-z0-9_-]*)`;
+  const names = [numbered,quoted,...knownNames,namedPoint].join('|');
+  const position = 'я\\s+(?:на|в)|нахожусь|стою|сижу|расположился|расположена?|занял[аи]?|занимаю|веду\\s+наблюдение';
+  const observe = 'вижу|наблюдаю|засек[ла]*|заметил[аи]?|смотрю\\s+на|визирую';
+  const own = 'меня|мне|(?:мо[еяйю]|сво[еяйю])\\s+(?:позици[а-я]*|точк[а-я]*)';
+  const role = `(?<role>(?:${position})(?:\\s+(?:на|в))?|(?:${observe})|от|до|к|из)\\s+`;
+  const pattern = new RegExp(`(?:^|[^${testWordChars}])(?:${role}(?<roleName>${names}|${own}|[a-zа-я][a-zа-я0-9_-]*)|(?<name>${names}))(?![${testWordChars}])`,'g');
+  return [...text.matchAll(pattern)].flatMap(match=>{
+    const {role='',roleName,name=roleName} = match.groups;
+    if (!name || /^(?:точки|точку|точке|точка)\s+(?:на|от|до|с|координат[а-я]*|известн[а-я]*)$/.test(name)
+      || /^(?:первой|второй|известной|исходной|себя|него|нее|севера|горизонта|точк[а-я]*|пункт[а-я]*|м|метр[а-я]*|дал[а-я]*|координат[а-я]*)$/.test(name)) return [];
+    const key = new RegExp(`^(?:${own})$`).test(name) ? '@self' : testPointName(name);
+    let kind = '';
+    if (new RegExp(`^(?:${position})`).test(role)) kind = 'station';
+    else if (new RegExp(`^(?:${observe})`).test(role)) kind = 'observed';
+    else if (/^(от|из)$/.test(role)) kind = 'from';
+    else if (/^(до|к)$/.test(role)) kind = 'to';
+    return [{key,name:name.replace(/[«»"“”]/g,''),kind,start:match.index,end:match.index+match[0].length}];
+  });
+}
+
+function testPointLabel(key,name){
+  if (key === '@self') return 'Моя точка';
+  if (key.startsWith('#')) return 'Точка ' + key.slice(1);
+  return name ? name[0].toUpperCase()+name.slice(1) : 'Точка';
+}
+
+function testReadPoint(text){
+  const clean = text.replace(/(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f]\d{3}){2,}(?![\d.,])/g,
+    value=>value.replace(/\s/g,''));
+  const field = label=>{
+    const found = clean.match(new RegExp(`(?:^|[^${testWordChars}])(?:${label})(?![а-яa-z])\\s*[:=]?\\s*(\\d{1,3}[ \u00a0\u202f]\\d{3}(?![\\d.,])|${testNumberPattern})(?![${testWordChars}])`));
+    return testReadScalar(found?.[1].replace(/^(\d{1,3})[ \u00a0\u202f](\d{3})$/,'$1$2'));
+  };
+  let x = field('x|х|икс'), y = field('y|у|игрек'), h = field('h|н|аш|высот[а-я]*|отметк[а-я]*');
+  if (x == null && y == null){
+    const pair = clean.match(/^\s*[:=(]?\s*(?:(?:с\s+)?координат[а-я]*\s*[:=(]?\s*)?([-+−]?\d+(?:[.,]\d+)?)\s*(?:[;,]\s*|\s+)([-+−]?\d+(?:[.,]\d+)?)(?:\s*[,;]\s*([-+−]?\d+(?:[.,]\d+)?))?(?=$|\s|[,;.)])/);
+    if (pair){
+      x = testReadScalar(pair[1]);
+      y = testReadScalar(pair[2]);
+      h ??= testReadScalar(pair[3]);
+    }
+  }
+  if (x == null && y == null && h == null) return null;
+  return {x,y,h};
+}
+
+function testNameStem(key){
+  return key.replace(/ец$/,'ц').replace(/(?!^)и?(?:а|у|е|ом|ой)$/,'');
+}
+
+function testGeodesy(text){
+  if (testDegreeUnit.test(text)) return {err:'Введите дирекционный угол и угол места в делениях угломера. Пример записи: 45-00.'};
+  const own = testOwnPosition.test(text) || /(?:^|[^а-я])от\s+меня\s+до|(?:до|ко)\s+меня(?![а-я])/.test(text);
+  const direct = new RegExp(`(?:${testGeoRequests})\\s+координат[а-я]*\\s+(?!котор)[а-яa-z]`).test(text)
+    || /(?:^|[^а-я])пгз(?![а-я])|прям[а-я]*\s+геодезическ/.test(text);
+  const topodata = testTopodata.test(text);
+  const observation = /(?:^|[^а-я])(?:вижу|наблюдаю|засек[ла]*|заметил[аи]?|визирую|смотрю\s+на)(?![а-я])/.test(text);
+  const mentions = testPointMatches(text);
+  const points = new Map(), written = new Set();
+  let station, observed;
+  for (const [i,mention] of mentions.entries()){
+    if (mention.kind === 'station') station ??= mention.key;
+    if (mention.kind === 'observed') observed ??= mention.key;
+    if (mention.key === '@self') continue;
+    const point = points.get(mention.key) || {name:testPointLabel(mention.key,mention.name)};
+    const data = testReadPoint(text.slice(mention.end,mentions[i+1]?.start));
+    if (data){
+      for (const field of ['x','y','h']) if (data[field] != null) point[field] = data[field];
+      if (/(?:запиш|сохран|добав)[а-я]*\s+(?:в\s+закладки\s+)?(?:координат[а-я]*\s+)?$/.test(text.slice(0,mention.start+1))) written.add(mention.key);
+    }
+    const saved = bookmarks.filter(bookmark=>testPointName(bookmark.name) === mention.key);
+    if (saved.length === 1) {
+      point.x ??= testReadScalar(String(saved[0].x ?? ''));
+      point.y ??= testReadScalar(String(saved[0].y ?? ''));
+      point.h ??= testReadScalar(String(saved[0].h ?? ''));
+    }
+    if (saved.length > 1) point.ambiguous = true;
+    points.set(mention.key,point);
+  }
+
+  const known = point=>Number.isFinite(point?.x) && Number.isFinite(point?.y);
+  const keyOf = key=>{
+    if (key === '@self') return station || key;
+    if (!key || known(points.get(key)) || key.startsWith('#')) return key;
+    const matches = [...points.keys()].filter(candidate=>candidate !== key && testNameStem(candidate) === testNameStem(key));
+    return matches.length === 1 ? matches[0] : key;
+  };
+  const from = mentions.filter(item=>item.kind === 'from');
+  const to = mentions.filter(item=>item.kind === 'to');
+  const query = text.search(new RegExp(`(?:${testGeoRequests})\\s+(?:топоданн|дальност|азимут|дирекционн)`));
+  const hasMeasurements = new RegExp(`(?:${Object.values(testGeoFields).join('|')})`).test(text);
+  const {value:distance,ambiguous:distanceConflict} = testGeoMeasurement(text,testGeoFields.distance,testDistanceUnit);
+  const {value:azimuth,ambiguous:azimuthConflict} = testGeoMeasurement(text,testGeoFields.azimuth,testAngleUnit);
+  const {value:elevation,ambiguous:elevationConflict} = testGeoMeasurement(text,testGeoFields.elevation,testAngleUnit);
+  const elevationGiven = new RegExp(`(?:${testGeoFields.elevation})`).test(text);
+  const inverse = topodata || !observation && distance == null && azimuth == null
+    && (query >= 0 || !own && !hasMeasurements && [...points.values()].filter(known).length >= 2 && /между/.test(text));
+
+  let start = station || keyOf(from[0]?.key);
+  let end = observed || keyOf(to[0]?.key);
+  const pointKeys = [...points.keys()].filter(key=>keyOf(key) === key);
+  const knownKeys = pointKeys.filter(key=>known(points.get(key)));
+  start ??= pointKeys.find(key=>key !== end);
+  end ??= pointKeys.find(key=>key !== start);
+  if (!start && !end) start = own || observation ? '@self' : '@origin';
+  if (observation && !station && !from.length && end && (own || !start)) start = '@self';
+  if (own && start !== '@self' && !station && !observation && !to.length && from.length) end = '@self';
+  if (own && !end && !from.length && !station && knownKeys.length === 1) {
+    end = knownKeys[0];
+    start = '@self';
+  }
+
+  const unattached = testReadPoint(mentions.length ? text.slice(0,mentions[0].start) : text);
+  if (unattached){
+    const key = own && !known(points.get(end)) && (observation || station || start === '@self')
+      ? (end ||= '@reference') : (start ||= '@origin');
+    const point = points.get(key) || {name:key === '@reference' ? 'Известная точка' : 'Исходная точка'};
+    for (const field of ['x','y','h']) if (unattached[field] != null && point[field] == null) point[field] = unattached[field];
+    points.set(key,point);
+  }
+
+  const missingPoint = (key,fallback)=>{
+    const point = points.get(key);
+    const fields = ['x','y'].filter(field=>!Number.isFinite(point?.[field])).map(field=>field.toUpperCase());
+    const name = point?.name || fallback;
+    const request = 'укажите ' + fields.join(' и ') + ' (' + name + ')';
+    return point?.ambiguous ? request + ', найдено несколько одноимённых закладок' : request;
+  };
+  const integer = value=>fmtM(Math.round(value));
+  const coordinates = (key,point)=>{
+    const name = point.name || 'Искомая точка';
+    const rows = [name,'X = '+integer(point.x)+' м','Y = '+integer(point.y)+' м'];
+    if (point.h != null) rows.push('H = '+integer(point.h)+' м');
+    const savedPoints = [...written].filter(id=>id !== key && known(points.get(id))).map(id=>({key:id,...points.get(id)}));
+    return {ok:true,html:rows.join('\n'),voice:rows.join('. '),points:[...savedPoints,{key,...point}]};
+  };
+  const pending = issues=>({err:issues.map(issue=>issue[0].toUpperCase()+issue.slice(1)+'.').join('\n'),pending:true});
+  const project = (base,key,reverse)=>{
+    const direction = reverse ? (azimuth+MIL_CIRCLE/2)%MIL_CIRCLE : azimuth;
+    const target = projectPoint(base.x,base.y,distance,direction*MIL_TO_RAD);
+    const slope = reverse ? -elevation : elevation;
+    const h = elevation == null ? base.h : (base.h ?? 0)+distance*Math.tan(slope*MIL_TO_RAD);
+    return {name:points.get(key)?.name || (key === '@self' ? 'Моя точка' : 'Искомая точка'),...target,h};
+  };
+  const measured = observation && inverse && observed && (distance != null || azimuth != null || !known(points.get(observed)));
+  const calculatePosition = !inverse || measured;
+  if (calculatePosition){
+    const reverse = !inverse && (own
+      ? end !== '@self' && (!!station || observation || start === '@self')
+      : observation && (!known(points.get(start)) || !direct && known(points.get(end))));
+    const baseKey = reverse ? end : start;
+    const base = points.get(baseKey);
+    const issues = [];
+    if (!known(base)) issues.push(missingPoint(baseKey,reverse?'известная точка':'исходная точка'));
+    if (distanceConflict) issues.push('укажите одну дальность для наблюдения');
+    else if (!(distance > 0) || !Number.isFinite(distance)) issues.push('укажите положительную горизонтальную дальность в метрах');
+    if (azimuthConflict) issues.push('укажите один дирекционный угол для наблюдения');
+    else if (azimuth == null || !Number.isFinite(azimuth) || azimuth < 0 || azimuth > MIL_CIRCLE) issues.push('укажите дирекционный угол в делениях от 00-00 до 60-00');
+    if (elevationConflict) issues.push('укажите один угол места для наблюдения');
+    else if (elevationGiven && (elevation == null || !Number.isFinite(elevation) || Math.abs(elevation) >= MIL_CIRCLE/4)) issues.push('укажите угол места в делениях, больше −15-00 и меньше +15-00');
+    if (issues.length) return pending(issues);
+    const targetKey = reverse ? (station || start || '@self') : (end || (own ? '@self' : '@target'));
+    const target = project(base,targetKey,reverse);
+    if (!Number.isFinite(target.x) || !Number.isFinite(target.y) || target.h != null && !Number.isFinite(target.h)) return {err:'Координаты или высота выходят за допустимый диапазон чисел.'};
+    if (!inverse){
+      if (reverse && own) target.name = station ? 'Моя точка · '+points.get(station).name : 'Моя точка';
+      const result = coordinates(targetKey,target);
+      if (station && targetKey === station) result.points[0].name = points.get(station).name;
+      return result;
+    }
+    points.set(targetKey,target);
+  }
+
+  const requestedFrom = from.find(item=>item.start >= query && query >= 0);
+  const requestedTo = to.find(item=>item.start >= query && query >= 0);
+  const firstKey = keyOf(requestedFrom?.key) || (measured ? undefined : start);
+  const secondKey = keyOf(requestedTo?.key) || (measured ? observed : end);
+  const first = points.get(firstKey), second = points.get(secondKey);
+  const issues = [];
+  if (!known(first)) issues.push(missingPoint(firstKey,'исходная точка'));
+  if (!known(second)) issues.push(missingPoint(secondKey,'конечная точка'));
+  if (issues.length) return pending(issues);
+  const polar = polarVector(first.x,first.y,second.x,second.y);
+  if (!polar.d || !Number.isFinite(polar.d)) return {err:'Для расчёта топоданных нужны разные плановые координаты.'};
+  const rows = ['Дальность = '+integer(polar.d)+' м','Дирекционный угол = '+testFormatDirection(polar.radians/MIL_TO_RAD)];
+  if (first.h != null && second.h != null){
+    const vertical = Math.round(Math.atan2(second.h-first.h,polar.d)/MIL_TO_RAD);
+    rows.push('Угол места = '+(vertical < 0 ? '−' : '')+testFormatDirection(Math.abs(vertical)));
+  }
+  const save = new Set([...written,...(measured ? [observed] : [])]);
+  return {ok:true,html:rows.join('\n'),voice:rows.join('. '),points:[...save].flatMap(key=>known(points.get(key)) ? [{key,...points.get(key)}] : [])};
+}
+
+function solveTestInput(input){
+  const text = v6Normalize(input.trim().toLowerCase().replace(/ё/g,'е').replace(/(?:^|[^а-я])(?:минус|плюс)\s+(?=\d)/g,match=>match.replace(/минус\s+/,'-').replace(/плюс\s+/,'+')));
+  if (!text) return {err:'Введите условие тестовой задачи.'};
+  if (text.length > 500) return {err:'Сократите условие до 500 символов.'};
+  const numberText = text.replace(/(^|[^а-я])(?:три стороны|две стороны|одна сторона|два угла|один угол)(?=$|[^а-я])/g,'$1');
+  const values = testNumbers(numberText);
+
+  if (/треугольник/.test(text)){
+    if (values.length !== 3 || values.some(value=>!/^\+?\d+(?:\.\d+)?$/.test(value) || !Number.isFinite(Number(value)))){
+      return {err:'Укажите три числа для треугольника. Углы вводите в градусах.'};
+    }
+    const [first,second,third] = values;
+    const sidePosition = text.search(/(?:^|[^а-я])сторон/);
+    const twoAnglesPosition = text.search(/(?:^|[^а-я])(?:два угла|углы)(?=$|[^а-я])/);
+    const anglePosition = text.search(/(?:^|[^а-я])(?:угол|углом)(?=$|[^а-я])/);
+    if (twoAnglesPosition >= 0){
+      const [c,angA,angB] = sidePosition >= 0 && twoAnglesPosition < sidePosition
+        ? [third,first,second] : values;
+      return solveTri({tMode:'asa',c,angA,angB},'deg');
+    }
+    if (anglePosition >= 0 || /°|градус/.test(text)){
+      const [a,b,angC] = anglePosition >= 0 && sidePosition >= 0 && anglePosition < sidePosition
+        ? [second,third,first] : values;
+      return solveTri({tMode:'sas',a,b,angC},'deg');
+    }
+    return solveTri({tMode:'sss',a:first,b:second,c:third},'deg');
+  }
+
+  const geodesy = testOwnPosition.test(text) || testTopodata.test(text)
+    || /координат|азимут|дирекционн|дальност|(?:^|[^а-я])пгз(?![а-я])|прям[а-я]*\s+задач|точк[а-я]*|наблюдаю|вижу/.test(text);
+  if (geodesy && !/переведи|перевести|перевод|конвертир/.test(text)) return testGeodesy(text);
+
+  const toDegrees = /(?:в|на)\s+градусы(?![а-я])/.test(text);
+  const toDivisions = /(?:в|на)\s+(?:деления|тысячные)(?![а-я])/.test(text);
+  if (toDegrees || toDivisions){
+    if (toDegrees && toDivisions) return {err:'Укажите одну единицу, в которую нужно перевести угол.'};
+    if (values.length !== 1) return {err:'Укажите одно значение угла.'};
+    const [value] = values;
+    if (toDivisions && /^[+-]?\d+(?:\.\d+)?$/.test(value) && Number.isFinite(Number(value))){
+      return solveMil({mMode:'d2m',mVal:value});
+    }
+    if (toDegrees && /^\d{1,3}[-.]\d{1,2}$/.test(value)){
+      return solveMil({mMode:'m2d',mVal:value});
+    }
+    if (toDegrees && /^\d{1,4}$/.test(value)){
+      const divisions = Number(value);
+      return solveMil({mMode:'m2d',mVal:Math.floor(divisions/100)+'-'+String(divisions%100).padStart(2,'0')});
+    }
+    return {err:'Укажите градусы числом или деления в формате 45-00.'};
+  }
+
+  if (geodesy) return testGeodesy(text);
+  return {err:'Введите геодезическую задачу, условие о треугольнике или запрос на перевод угла.'};
+}
+
+function openTestInput(){
+  showTab('tasks');
+  const panel = document.getElementById('testPanel');
+  panel.hidden = false;
+  panel.classList.remove('fold');
+  testInputActive = true;
+  document.getElementById('testInput').focus();
+}
+
+function closeTestInput(restoreFocus=true){
+  testInputActive = false;
+  testPendingInput = '';
+  document.getElementById('testPanel').hidden = true;
+  if (restoreFocus) document.getElementById('openTestTasks').focus();
+}
+
+function openTestBookmark(point,button){
+  const key = point.key;
+  const numberOf = bookmark=>{
+    const alias = testPointName(bookmark.name);
+    return alias.startsWith('#') ? Number(alias.slice(1)) : 0;
+  };
+  const existing = bookmarks.filter(bookmark=>testPointName(bookmark.name) === key);
+  const next = Math.max(0,...bookmarks.map(numberOf))+1;
+  const draft = {name:point.name,x:point.x,y:point.y,h:point.h,group:'Общие'};
+  const body = document.getElementById('pickerBody');
+  const picker = document.getElementById('picker');
+  const openForm = (bookmark,name)=>{
+    editingBm = bookmark;
+    body.innerHTML = bmEditForm({...draft,name,group:bookmark?.group || draft.group});
+    body.querySelector('h3').textContent = bookmark ? 'Перезаписать закладку' : 'Новая закладка';
+    document.getElementById('bmSave').onclick=()=>{
+      const newName = document.getElementById('bmName').value.trim() || 'Пункт';
+      if (bookmarks.some(other=>other !== bookmark && testPointName(other.name) === testPointName(newName))){
+        document.getElementById('testBmNotice').textContent = 'Это имя уже занято. Введите другое имя.';
+        return;
+      }
+      const x = num(document.getElementById('bmX').value), y = num(document.getElementById('bmY').value);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        document.getElementById('testBmNotice').textContent = 'Введите X и Y.';
+        return;
+      }
+      bmSaveFromForm();
+      button.textContent = 'Сохранено · '+newName;
+      button.disabled = true;
+    };
+    document.getElementById('bmCancel').onclick = closeSheet;
+    const notice = document.createElement('p');
+    notice.id = 'testBmNotice';
+    notice.className = 'hint';
+    notice.setAttribute('role','status');
+    if (!bookmark && /^Точка [0-9]+$/.test(name)) notice.textContent = 'Номер закладки: '+name.slice(6)+'.';
+    body.appendChild(notice);
+  };
+  picker.classList.remove('hidden');
+  if (!existing.length){
+    openForm(null,key.startsWith('#') ? point.name : 'Точка '+next);
+    return;
+  }
+  body.innerHTML = '<h3>Имя уже занято</h3><p class="hint">Сохранить под следующим номером или перезаписать закладку?</p>';
+  const addChoice = (label,action)=>{
+    const choice = document.createElement('button');
+    choice.className = 'btn sec';
+    choice.textContent = label;
+    choice.onclick = action;
+    body.appendChild(choice);
+  };
+  existing.forEach(bookmark=>addChoice('Перезаписать · '+bookmark.name+' · '+(bookmark.group || 'Общие'),()=>openForm(bookmark,bookmark.name)));
+  addChoice('Сохранить как «Точка '+next+'»',()=>openForm(null,'Точка '+next));
+  addChoice('Отмена',closeSheet);
+}
+
+function runTestInput(){
+  const output = document.getElementById('testResult');
+  const input = document.getElementById('testInput').value;
+  const result = solveTestInput(input);
+  testPendingInput = result.pending ? input.replace(/[.!?]+$/, '') : '';
+  lastTestResult = result.ok ? result : null;
+  output.className = result.ok ? 'res' : 'res warn';
+  output.textContent = result.ok ? result.html : result.err;
+  const saveActions = document.getElementById('testSaveActions');
+  saveActions.replaceChildren();
+  for (const point of result.points || []){
+    const button = document.createElement('button');
+    button.className = 'btn sec';
+    button.textContent = 'Сохранить · '+point.name;
+    button.onclick = ()=>openTestBookmark(point,button);
+    saveActions.appendChild(button);
+  }
+  if (result.ok) speakSolution(result);
+  else if (voiceSession) speak(result.err);
+}
+
+document.getElementById('openTestVoice').addEventListener('click',openTestInput);
+document.getElementById('openTestTasks').addEventListener('click',openTestInput);
+document.getElementById('closeTest').addEventListener('click',()=>{
+  closeTestInput();
+  if (voiceSession) stopRec();
+});
+document.getElementById('testForm').addEventListener('submit',event=>{
+  event.preventDefault();
+  runTestInput();
+});
+</script>
 </body>
 </html>
