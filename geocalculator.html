@@ -1771,6 +1771,99 @@ window.speak=speakFixed;
 })();
 })();
 </script>
+<script>
+/* ===== Патч 19: озвучка — нативный Android TTS + Web TTS + диагностика ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+var lastSpeakEnd=0,vGuard4=null;
+function nativeAvailable(){
+  try{return !!(window.AndroidSpeech&&AndroidSpeech.speakText);}catch(e){return false;}
+}
+function speakFinal2(text,then){
+  var fin=false,played=false;
+  var done=function(){
+    if(fin)return;fin=true;
+    if(vGuard4){clearTimeout(vGuard4);vGuard4=null;}
+    if(played)lastSpeakEnd=Date.now();
+    speakingNow=false;
+    if(then)then();
+    setTimeout(maybeResume,700);
+  };
+  text=String(text||'');
+  if(!S.voice){done();return;}
+  /* глушим микрофон на время речи */
+  try{
+    if(typeof rec!=='undefined'&&rec&&recOn){rec.onend=null;rec.onerror=null;rec.onresult=null;rec.stop();recOn=false;
+      var mb=document.getElementById('micBtn');if(mb)mb.classList.remove('on');}
+  }catch(e){}
+  /* 1) нативный Android TTS — самый надёжный путь в этой сборке */
+  if(nativeAvailable()){
+    try{
+      var rate=parseFloat(S.rate)||1;
+      AndroidSpeech.speakText(text,rate);
+      speakingNow=true;played=true;
+      var est=Math.max(3000,Math.min(20000,1200+text.length*75/Math.max(rate,0.5)));
+      vGuard4=setTimeout(done,est);
+      return;
+    }catch(e){}
+  }
+  /* 2) Web TTS, если нативного моста нет */
+  if(typeof speechSynthesis!=='undefined'&&typeof SpeechSynthesisUtterance!=='undefined'){
+    try{
+      var voices=[];try{voices=speechSynthesis.getVoices()||[];}catch(e){}
+      var ru=voices.filter(function(v){return /^ru/i.test(v.lang||'')||/рус|ru/i.test(v.name||'');});
+      speechSynthesis.cancel();
+      speakingNow=true;played=true;
+      setTimeout(function(){
+        try{
+          var u=new SpeechSynthesisUtterance(text);
+          u.lang='ru-RU';if(ru.length)u.voice=ru[0];
+          u.rate=parseFloat(S.rate)||1;
+          u.onend=done;u.onerror=done;
+          speechSynthesis.speak(u);
+          var est2=Math.max(3000,Math.min(20000,1200+text.length*75/Math.max(u.rate,0.5)));
+          vGuard4=setTimeout(done,est2);
+        }catch(e){done();}
+      },150);
+      return;
+    }catch(e){}
+  }
+  /* 3) речи нет вообще — хотя бы текст ответа не пропадает */
+  try{
+    var vc=document.getElementById('voiceCmd');
+    if(vc)vc.textContent='🔊 '+text;
+  }catch(e){}
+  done();
+}
+window.speak=speakFinal2;
+
+/* эхо-фильтр: 1.5 секунды после конца речи микрофонные команды игнорируются */
+(function(){
+  var orig=(typeof handleTranscript==='function')?handleTranscript:null;
+  if(!orig)return;
+  window.handleTranscript=function(text){
+    if(Date.now()-lastSpeakEnd<1500){maybeResume();return;}
+    return orig.apply(this,arguments);
+  };
+})();
+
+/* диагностика в строку под микрофоном */
+setTimeout(function(){
+  try{
+    var el=document.getElementById('micState');if(!el)return;
+    var s='озвучка: ';
+    if(nativeAvailable())s+='нативный Android TTS';
+    else if(typeof speechSynthesis!=='undefined'){
+      var vs=[];try{vs=speechSynthesis.getVoices()||[];}catch(e){}
+      s+='Web TTS · голосов: '+vs.length;
+      if(!vs.length)s+=' — если молчит, установите в системе «Синтез речи» с русским голосом';
+    }else s+='недоступна — ответ показывается текстом в строке «Команда:»';
+    el.textContent='Нажмите и говорите · '+s;
+  }catch(e){}
+},1200);
+})();
+</script>
 
 </body>
 </html>
