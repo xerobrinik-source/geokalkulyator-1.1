@@ -25,6 +25,7 @@ jobs:
           mkdir -p app/src/main/java/com/xerobrinik/geokalkulyator
           mkdir -p app/src/main/res/values app/src/main/res/drawable app/src/main/assets
           cp geocalculator.html app/src/main/assets/geocalculator.html
+          cp background.jpg app/src/main/assets/background.jpg
 
           cat > settings.gradle <<'ZEOF'
           pluginManagement {
