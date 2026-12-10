@@ -1612,16 +1612,27 @@ function v6Numbers(text){
 })();
 </script>
 <script>
-/* ===== Патч 14: скрытая команда «голос» (без следов на экране) ===== */
+/* ===== Патч 15: скрытая команда «голос» — нечёткое распознавание ===== */
 (function(){
   if(typeof handleTranscript!=='function')return;
   var orig=handleTranscript;
+  var TRIG=['голос','глас','голас','галос','гласс','колос','волос','голось'];
+  function isTrig(s){
+    var t=String(s||'').toLowerCase().replace(/ё/g,'е').replace(/[^а-я\s]/g,' ').trim();
+    if(!t||/\d/.test(t))return false;
+    var w=t.split(/\s+/);
+    if(w.length>3)return false;                 /* «игрек голос» не триггерит */
+    var f=w[0];
+    if(/^гол[оа]с/.test(f))return true;         /* голос, голас, голосах… */
+    for(var i=0;i<TRIG.length;i++){
+      if(f===TRIG[i])return true;
+      if(typeof v6Sim==='function'&&f.length>=4&&v6Sim(f,TRIG[i])<=1)return true;
+    }
+    return false;
+  }
   window.handleTranscript=function(text){
-    var s=String(text||'').toLowerCase().replace(/ё/g,'е').trim();
-    /* сработает на «голос» и близкие оговорки распознавания */
-    if(/^(голос|голасс|гласс|голо[сc])\b/.test(s)){
-      var p=(typeof window.speak==='function')?window.speak:null;
-      if(p)p('Я слушаю вас, мой бог войны');
+    if(isTrig(text)){
+      try{window.speak('Я слушаю вас, мой бог войны');}catch(e){}
       return;
     }
     return orig.call(this,text);
