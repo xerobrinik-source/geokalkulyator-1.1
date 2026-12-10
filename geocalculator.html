@@ -1036,12 +1036,10 @@ document.addEventListener('focusin',function(e){
 </script>
 <script>
 'use strict';
-/* ===== ФИНАЛЬНЫЙ БЛОК (замена патчей 2–4): склейка чисел, запись в поля, ручной переход ===== */
+/* ===== ЕДИНЫЙ ГОЛОСОВОЙ БЛОК (замена патчей 2–9): склейка чисел, поля, переход, защита от перебивателя ===== */
 function v6SplitTok(w){
-  w=String(w||'');
-  if(!w)return[];
-  var parts=[];
-  var m=w.match(/^(\d+)(.*)$/);
+  w=String(w||'');if(!w)return[];
+  var parts=[],m=w.match(/^(\d+)(.*)$/);
   if(m){parts.push(m[1]);w=m[2];}
   while(w){
     var ok=false;
@@ -1057,64 +1055,12 @@ function v6SplitTok(w){
   if(w)parts.push(w);
   return parts;
 }
-function wordsToNumbers(text){
-  const w=text.toLowerCase().replace(/ё/g,'е').split(/[\s,!.?—-]+/).filter(Boolean);
-  const out=[];let num=null,fracNum=null,fracExp=0,intPart=0,inFrac=false;
-  const flush=()=>{if(num!=null){out.push(num);num=null;}};
-  const fracFin=()=>{
-    if(fracNum==null)out.push(intPart);
-    else{const dec=fracExp?fracNum/fracExp:(fracNum<10?fracNum/10:fracNum/100);out.push(intPart+dec);}
-    fracNum=null;fracExp=0;intPart=0;inFrac=false;
-  };
-  for(let i=0;i<w.length;i++){
-    const x=w[i];
-    if(x==='целых'||x==='целая'){flush();intPart=(out.length?out.pop():0);inFrac=true;fracNum=null;fracExp=0;continue;}
-    if(x==='десятых'||x==='десятая'){fracExp=10;fracFin();continue;}
-    if(x==='сотых'||x==='сотая'){fracExp=100;fracFin();continue;}
-    if(inFrac&&(x in NUMW||x in HUNDW)){
-      const v=x in HUNDW?HUNDW[x]:NUMW[x];
-      if(fracNum==null)fracNum=v;
-      else if(v>=20&&fracNum%100===0)fracNum+=v;
-      else if(v<10&&fracNum>=20&&fracNum%10===0)fracNum+=v;
-      else{fracFin();if(x in HUNDW)num=HUNDW[x];else num=NUMW[x];}
-      continue;
-    }
-    if(inFrac){fracFin();}
-    if(x in HUNDW){
-      if(num!=null&&num>0&&num<100)num=num*1000+x;        /* «восемнадцать пятьсот» → 18500 */
-      else if(num!=null&&num%1000===0)num+=x;             /* «восемнадцать тысяч пятьсот» → 18500 */
-      else{if(num!=null)flush();num=HUNDW[x];}
-      continue;
-    }
-    if(x==='тысяч'||x==='тысячи'||x==='тысячу'){
-      num=(num||1)*1000;
-      const nx=w[i+1];
-      if(!(nx in NUMW||nx in HUNDW))flush();
-      continue;
-    }
-    if(x in NUMW){
-      const v=NUMW[x];
-      if(v>=10&&v<20){if(num!=null)flush();num=v;}
-      else if(v>=20){if(num==null)num=v;else if(num%100===0)num+=v;else{flush();num=v;}}
-      else{
-        if(num==null)num=v;
-        else if(num>=20&&num%10===0)num+=v;
-        else if(num>=100&&num%100===0)num+=v;
-        else{flush();num=v;}
-      }
-      continue;
-    }
-    flush();
-  }
-  if(inFrac)fracFin();else flush();
-  return out;
-}
 function v6Numbers(text){
   var s=String(text||'').toLowerCase().replace(/ё/g,'е');
   s=s.replace(/(\d)[.,\s\u00A0]+000(?![\d.,])/g,'$1000');
   var raw=s.split(/[^а-яa-z0-9]+/).filter(Boolean).filter(function(w){return w!=='и';});
   var toks=[];
-  raw.forEach(function(w){if(V9_FIX[w])w=V9_FIX[w];toks=toks.concat(v6SplitTok(w));});
+  raw.forEach(function(w){if(typeof V9_FIX!=='undefined'&&V9_FIX[w])w=V9_FIX[w];toks=toks.concat(v6SplitTok(w));});
   if(!/\d/.test(s)){var ws=wordsToNumbers(toks.join(' '))||[];return ws.map(function(v){return{v:v};});}
   var items=[],cur=null,zrun=0,intPart=null,fracNum=null,inFrac=false,neg=false;
   var sg=function(v){return neg?-v:v;};
@@ -1163,211 +1109,6 @@ function v6Numbers(text){
   flush();
   return items;
 }
-function v5FieldWords(f){
-  var id=String(f.id||'').toLowerCase();
-  if(f.t==='a'){
-    if(id==='ha2')return['второй','другой','объект'];
-    return['угол','углы','угла','углу','угл','дир','дирекц','дирекционн','дирэкц','дирэкционн'];
-  }
-  if(id==='ax'||id==='bx')return['икс','икса','иксу','иксы'];
-  if(id==='ay'||id==='by')return['игрек','игрик','игерек','игрэк','игреки'];
-  if(id==='d'||id==='hd')return['дальност','дальность','даль','дольн','дольност'];
-  if(id==='hs')return['размер','предмет'];
-  if(id==='hh')return['своя','отметк'];
-  return[];
-}
-function v6Resolve(word,after){
-  word=String(word||'').replace(/э/g,'е');
-  var cands=[];
-  fieldSeq.forEach(function(f,idx){
-    var ws=v5FieldWords(f);
-    for(var k=0;k<ws.length;k++){
-      var w0=ws[k].replace(/э/g,'е');
-      if(word===w0||(w0.length>=3&&word.indexOf(w0)===0)||(word.length>=3&&w0.indexOf(word)===0)){cands.push(idx);break;}
-    }
-  });
-  if(!cands.length)return -1;
-  if(cands.length===1)return cands[0];
-  var nw=(String(after||'').match(/^[^а-яa-z]*([а-яa-z]+)/)||[])[1]||'';
-  if(/^б|^втор|^друг|^объект/.test(nw))return cands[cands.length-1];
-  return cands[0];
-}
-function v6Put(f,its){
-  if(!f||!its||!its.length)return{val:null,used:0};
-  var it=its[0];
-  if(f.t==='a'&&S.units==='mil'){
-    if(it.v==null)return{val:null,used:0};
-    var sgn=it.v<0?'-':'';
-    var n=Math.abs(it.v),nx=its[1],used=1,str=null;
-    if(Number.isInteger(n)&&n>=0&&n<=60){
-      if(nx&&nx.z!=null){
-        var frac='0'.repeat(Math.abs(nx.z));used=2;var j=2;
-        while(j<its.length&&its[j].v!=null&&Number.isInteger(its[j].v)&&its[j].v>=0&&its[j].v<100){frac+=(its[j].v<10?'0'+its[j].v:String(its[j].v));used++;j++;}
-        str=sgn+n+'.'+frac;
-      }else if(nx&&nx.v!=null&&Number.isInteger(nx.v)&&nx.v>=0&&nx.v<100){str=sgn+n+'.'+nx.v;used=2;}
-      else str=sgn+n+'.00';
-    }else str=sgn+String(n);
-    return{val:str,used:used};
-  }
-  if(it.v==null)return{val:null,used:0};
-  return{val:String(it.v),used:1};
-}
-function v6Fill(text){
-  var s=String(text||'').toLowerCase().replace(/ё/g,'е');
-  var re=/([^а-яa-z]|^)(икс\w*|игрек\w*|игрик\w*|игерек\w*|игрэк\w*|дальност\w*|даль(?!ше)|дольн\w*|дир\w*|угл\w*|размер\w*|предмет\w*|своя|отметк\w*|второй|другой|объект\w*)/g;
-  var marks=[],mm;
-  re.lastIndex=0;
-  while((mm=re.exec(s))!==null){
-    marks.push({i:mm.index+mm[1].length,w:mm[2],next:false});
-    re.lastIndex=mm.index+mm[1].length+mm[2].length;
-  }
-  var rn=/([^а-яa-z]|^)(дальше|следующее)(?=[^а-яa-z]|$)/g;
-  rn.lastIndex=0;
-  while((mm=rn.exec(s))!==null){
-    marks.push({i:mm.index+mm[1].length,w:mm[2],next:true});
-    rn.lastIndex=mm.index+mm[1].length+mm[2].length;
-  }
-  marks.sort(function(a,b){return a.i-b.i;});
-  var steps=[],simCur=Math.min(v6Cursor,fieldSeq.length-1),start=0;
-  marks.forEach(function(mk){
-    var seg=s.slice(start,mk.i);
-    if(seg.trim())steps.push({t:'p',fidx:simCur,text:seg});
-    if(mk.next){simCur=Math.min(fieldSeq.length-1,simCur+1);steps.push({t:'s',fidx:simCur});}
-    else{var fi=v6Resolve(mk.w,s.slice(mk.i));if(fi>=0){simCur=fi;steps.push({t:'s',fidx:fi});}}
-    start=mk.i+mk.w.length;
-  });
-  var tail=s.slice(start);
-  if(tail.trim())steps.push({t:'p',fidx:simCur,text:tail});
-  var res={},over={},unused=0,moved=false;
-  steps.forEach(function(st){
-    if(st.t==='s'){if(v6Cursor!==st.fidx)moved=true;v6Cursor=st.fidx;return;}
-    var f=fieldSeq[st.fidx];
-    if(!f)return;
-    var its=v6Numbers(st.text).filter(function(x){return x.v!=null||x.z!=null;});
-    if(!its.length)return;
-    v6Cursor=st.fidx;
-    var put=v6Put(f,its);
-    if(put.val==null)return;
-    var was=curVals[f.id]!=null&&String(curVals[f.id]).trim()!=='';
-    curVals[f.id]=put.val;
-    res[f.id]=put.val;
-    if(was)over[f.id]=true;
-    unused+=Math.max(0,its.length-put.used);
-    moved=true;
-  });
-  if(Object.keys(res).length){
-    LS.set('vals_'+curTask,curVals);
-    renderTask();
-    fillInputs(curVals);
-  }
-  return{res:res,over:over,unused:unused,moved:moved};
-}
-var v6LastX='',v6LastT2=0;
-function handleTranscript(text){
-  var vc=document.getElementById('voiceCmd');
-  var now=Date.now();
-  var s=String(text||'').toLowerCase().replace(/ё/g,'е').trim();
-  if(s===v6LastX&&now-v6LastT2<1800){maybeResume();return;}
-  v6LastX=s;v6LastT2=now;
-  var items=v6Numbers(s);
-  var hasNums=items.length>0;
-  var has=function(sub){return s.indexOf(sub)>=0;};
-  var cmd=null;
-  if(has('отмен')||has('стоп')||has('хватит'))cmd='cancel';
-  else if(has('стере')||has('сотри')||has('удали'))cmd='clear';
-  else if(has('заново')||has('сначала')||has('очисти'))cmd='reset';
-  else if(has('следующ')||has('дальш'))cmd='next';
-  else if(has('предыдущ')||has('назад'))cmd='prev';
-  else if(hasNums)cmd=null;
-  else if(has('треугольн'))cmd='tri';
-  else if(has('прям'))cmd='dir';
-  else if(has('обратн'))cmd='inv';
-  else if(has('засеч'))cmd='sec';
-  else if(has('тысячн'))cmd='mil';
-  else if(has('высот'))cmd='hgt';
-  else if(has('закладк'))cmd='bookmarks';
-  else if(has('журнал'))cmd='journal';
-  else if(has('настройк'))cmd='more';
-  else if(has('повтор'))cmd='repeat';
-  else if(has('посчита')||has('счита')||has('решит'))cmd='calc';
-  if(cmd==='calc'){if(hasNums)v6Fill(s);calcTask();return;}
-  if(cmd==='clear'){
-    var fc=fieldSeq[v6Cursor]||(fieldSeq.length?fieldSeq[fieldSeq.length-1]:null);
-    if(fc){delete curVals[fc.id];LS.set('vals_'+curTask,curVals);renderTask();fillInputs(curVals);v5Focus(fc);
-      if(vc)vc.textContent='стёрто: '+fieldLabel(fc);
-      speak('Поле стёрто. Назовите число.');}
-    return;
-  }
-  if(cmd==='next'||cmd==='prev'){
-    if(hasNums)v6Fill(s);
-    if(cmd==='prev')v6Cursor=Math.max(0,v6Cursor-1);else v6Cursor=Math.min(fieldSeq.length-1,v6Cursor+1);
-    var fp=fieldSeq[v6Cursor];
-    if(fp){v5Focus(fp);if(vc)vc.textContent='поле: '+fieldLabel(fp);speak('Поле: '+fieldLabel(fp)+'. Назовите число.');}
-    return;
-  }
-  if(cmd==='cancel'){stopRec();if(vc)vc.textContent='микрофон выключен';return;}
-  if(cmd){v6Cursor=0;doCommand(cmd);return;}
-  var isFieldWord=/([^а-яa-z]|^)(икс|игрек|игрик|игерек|игрэк|дальност|даль(?!ше)|дольн|дир|угл|размер|предмет|своя|отметк|второй|другой|объект)(?=[^а-яa-z]|$)/.test(s);
-  if(hasNums||isFieldWord){
-    var out=v6Fill(s);
-    var keys=Object.keys(out.res);
-    if(vc)vc.textContent='услышано: '+text+(keys.length?' → введено: '+keys.map(function(k){return k+'='+curVals[k];}).join(', '):'');
-    if(!keys.length){
-      if(out.moved){var cf0=fieldSeq[v6Cursor];if(cf0){v5Focus(cf0);speak('Поле: '+fieldLabel(cf0)+'. Назовите число.');}}
-      else speak('Не поняла значения. Назовите поле — икс, игрек, дальность, дир угол — и число.');
-      return;
-    }
-    v5Focus(fieldSeq[v6Cursor]);
-    var parts=keys.map(function(k){
-      var f2=null;for(var q=0;q<fieldSeq.length;q++)if(fieldSeq[q].id===k)f2=fieldSeq[q];
-      return fieldLabel(f2)+(out.over[k]?' (перезаписано)':'')+' = '+curVals[k];
-    });
-    var msg='Принято: '+parts.join(', ')+'.';
-    if(out.unused>0)msg+=' Лишние числа не записаны: скажите «дальше» или назовите поле.';
-    var nf=fieldSeq[v6Cursor+1];
-    if(nf)msg+=' Следующее поле: '+fieldLabel(nf)+' — скажите «дальше» или назовите его.';
-    else msg+=' Все поля заполнены. Скажите: посчитать.';
-    speak(msg);
-    return;
-  }
-  if(vc)vc.textContent='услышано: '+text;
-  speak('Не расслышала числа. Скажите число, «дальше» или название поля.');
-}
-/* Обновляем подсказку на вкладке «Голос» */
-if(hasDoc){
-  document.querySelectorAll('#tab-voice .hint').forEach(function(el){
-    if(/подставятся в поля по порядку/.test(el.textContent))
-      el.innerHTML='Числа заполняют <b>текущее поле</b>. Переход — только голосом: «дальше», «следующее» или название поля: «икс», «игрек», «дальность», «дир угол» (можно и «дирекционный угол»). Для второго пункта: «икс бе», «игрек бе», «угол бе» (или «второй»). «Семь сорок пять» — 7.45, «восемнадцать пятьсот» — 18500. Скажите «заново», чтобы очистить поля.';
-  });
-}
-</script>
-<script>
-/* ===== Патч 5: защита от встроенного перебивателя значений ===== */
-(function(){
-  if(typeof handleTranscript!=='function')return;
-  var origHT=handleTranscript;
-  window.handleTranscript=function(text){
-    var r=origHT.apply(this,arguments);
-    var snap={vals:JSON.parse(JSON.stringify(curVals||{})),
-              echo:(document.getElementById('voiceCmd')||{}).textContent||''};
-    var heal=function(){
-      var vc=document.getElementById('voiceCmd');
-      var dirty=Object.keys(snap.vals).some(function(k){return curVals[k]!==snap.vals[k];});
-      if(dirty){
-        for(var k in snap.vals)curVals[k]=snap.vals[k];
-        LS.set('vals_'+curTask,curVals);
-        renderTask();fillInputs(curVals);
-      }
-      if(vc&&snap.echo&&vc.textContent!==snap.echo)vc.textContent=snap.echo;
-    };
-    setTimeout(heal,500);
-    setTimeout(heal,1200);
-    return r;
-  };
-})();
-</script>
-<script>
-/* ===== Патч 6: надёжные названия полей (нормализация + fuzzy), «заново» без сброса задачи ===== */
 function v6Sim(a,b){
   if(a===b)return 0;
   var la=a.length,lb=b.length;
@@ -1394,16 +1135,7 @@ function v6FieldStems(f){
   if(id==='hh')return['своя','отметк'];
   return[];
 }
-var v6SAYFIX=[
-  [/далт/g,'даль'],
-  [/дирэкц/g,'дирекц'],
-  [/директонн/g,'дирекционн'],
-  [/дирационн/g,'дирекционн'],
-  [/дирекцыонн/g,'дирекционн'],
-  [/дистанц[а-яё]*/g,'дальность'],
-  [/расстоян[а-яё]*/g,'дальность'],
-  [/протяжен[а-яё]*/g,'дальность']
-];
+var v6SAYFIX=[[/далт/g,'даль'],[/дирэкц/g,'дирекц'],[/директонн/g,'дирекционн'],[/дирационн/g,'дирекционн'],[/дирекцыонн/g,'дирекционн'],[/дистанц[а-яё]*/g,'дальность'],[/расстоян[а-яё]*/g,'дальность'],[/протяжен[а-яё]*/g,'дальность']];
 function v6Normalize(s){
   var out=String(s||'');
   v6SAYFIX.forEach(function(p){out=out.replace(p[0],p[1]);});
@@ -1432,6 +1164,26 @@ function v6Resolve(word,after){
   var nw=(String(after||'').match(/^[^а-яa-z]*([а-яa-z]+)/)||[])[1]||'';
   if(/^б|^втор|^друг|^объект/.test(nw))return top[top.length-1].idx;
   return top[0].idx;
+}
+function v6Put(f,its){
+  if(!f||!its||!its.length)return{val:null,used:0};
+  var it=its[0];
+  if(f.t==='a'&&S.units==='mil'){
+    if(it.v==null)return{val:null,used:0};
+    var sgn=it.v<0?'-':'';
+    var n=Math.abs(it.v),nx=its[1],used=1,str=null;
+    if(Number.isInteger(n)&&n>=0&&n<=60){
+      if(nx&&nx.z!=null){
+        var frac='0'.repeat(Math.abs(nx.z));used=2;var j=2;
+        while(j<its.length&&its[j].v!=null&&Number.isInteger(its[j].v)&&its[j].v>=0&&its[j].v<100){frac+=(its[j].v<10?'0'+its[j].v:String(its[j].v));used++;j++;}
+        str=sgn+n+'.'+frac;
+      }else if(nx&&nx.v!=null&&Number.isInteger(nx.v)&&nx.v>=0&&nx.v<100){str=sgn+n+'.'+nx.v;used=2;}
+      else str=sgn+n+'.00';
+    }else str=sgn+String(n);
+    return{val:str,used:used};
+  }
+  if(it.v==null)return{val:null,used:0};
+  return{val:String(it.v),used:1};
 }
 function v6Fill(text){
   var s=String(text||'').toLowerCase().replace(/ё/g,'е');
@@ -1483,12 +1235,49 @@ function v6Fill(text){
   }
   return{res:res,over:over,unused:unused,moved:moved};
 }
-var v6LastX='',v6LastT2=0;
+/* чистка мусора вида «18000пятьсот» / «19000триста» / «7.45метра» */
+function v6CleanRaw(s){
+  var t=String(s==null?'':s).trim();
+  if(!/[а-яa-z]/i.test(t))return null;
+  var m=t.match(/^(-?\d+(?:[.,]\d+)?)([\s\S]*)$/);
+  if(m){
+    var base=parseFloat(m[1].replace(',','.'));
+    var rest=m[2].toLowerCase().replace(/ё/g,'е');
+    var its=(typeof v6Numbers==='function'?v6Numbers(rest):[]).filter(function(x){return x.v!=null;});
+    if(!its.length)return String(m[1].replace(',','.'));
+    var add=0;its.forEach(function(x){add+=x.v;});
+    return String(base+add);
+  }
+  if(typeof v6Numbers==='function'){
+    var all=v6Numbers(t).filter(function(x){return x.v!=null;});
+    if(all.length===1)return String(all[0].v);
+  }
+  return null;
+}
+function v6SanitizeAll(){
+  if(typeof fieldSeq==='undefined'||!fieldSeq||!fieldSeq.length)return;
+  var changed=false;
+  fieldSeq.forEach(function(f){
+    if(!f)return;
+    var v=curVals[f.id];
+    if(v==null||typeof v!=='string'||!/[а-яa-z]/i.test(v))return;
+    var nv=v6CleanRaw(v);
+    if(nv!=null&&nv!==v){curVals[f.id]=nv;changed=true;}
+  });
+  if(changed){LS.set('vals_'+curTask,curVals);renderTask();fillInputs(curVals);}
+}
+/* оговорки распознавания */
+try{
+  if(typeof V9_FIX==='object'&&V9_FIX){
+    V9_FIX['пяться']='пятьсот';V9_FIX['пятс']='пятьсот';V9_FIX['пятся']='пятьсот';
+    V9_FIX['тристо']='триста';
+  }
+}catch(e){}
 function handleTranscript(text){
   var vc=document.getElementById('voiceCmd');
   var now=Date.now();
   var s=String(text||'').toLowerCase().replace(/ё/g,'е').trim();
-  if(s===v6LastX&&now-v6LastT2<1800){maybeResume();return;}
+  if(s===v6LastX&&now-v6LastT2<1800){if(typeof maybeResume==='function')maybeResume();return;}
   v6LastX=s;v6LastT2=now;
   var items=v6Numbers(s);
   var hasNums=items.length>0;
@@ -1514,7 +1303,8 @@ function handleTranscript(text){
   if(cmd==='calc'){if(hasNums)v6Fill(s);calcTask();return;}
   if(cmd==='clear'){
     var fc=fieldSeq[v6Cursor]||(fieldSeq.length?fieldSeq[fieldSeq.length-1]:null);
-    if(fc){delete curVals[fc.id];LS.set('vals_'+curTask,curVals);renderTask();fillInputs(curVals);v5Focus(fc);
+    if(fc){delete curVals[fc.id];LS.set('vals_'+curTask,curVals);renderTask();fillInputs(curVals);
+      if(typeof v5Focus==='function')v5Focus(fc);
       if(vc)vc.textContent='стёрто: '+fieldLabel(fc);
       speak('Поле стёрто. Назовите число.');}
     return;
@@ -1525,14 +1315,14 @@ function handleTranscript(text){
     renderTask();fillInputs(curVals);
     v6Cursor=0;var f0=fieldSeq[0];
     if(vc)vc.textContent='поля очищены';
-    if(f0){v5Focus(f0);speak('Поля очищены. Первое поле: '+fieldLabel(f0)+'.');}
+    if(f0){if(typeof v5Focus==='function')v5Focus(f0);speak('Поля очищены. Первое поле: '+fieldLabel(f0)+'.');}
     return;
   }
   if(cmd==='next'||cmd==='prev'){
     if(hasNums)v6Fill(s);
     if(cmd==='prev')v6Cursor=Math.max(0,v6Cursor-1);else v6Cursor=Math.min(fieldSeq.length-1,v6Cursor+1);
     var fp=fieldSeq[v6Cursor];
-    if(fp){v5Focus(fp);if(vc)vc.textContent='поле: '+fieldLabel(fp);speak('Поле: '+fieldLabel(fp)+'. Назовите число.');}
+    if(fp){if(typeof v5Focus==='function')v5Focus(fp);if(vc)vc.textContent='поле: '+fieldLabel(fp);speak('Поле: '+fieldLabel(fp)+'. Назовите число.');}
     return;
   }
   if(cmd==='cancel'){stopRec();if(vc)vc.textContent='микрофон выключен';return;}
@@ -1543,11 +1333,11 @@ function handleTranscript(text){
     var keys=Object.keys(out.res);
     if(vc)vc.textContent='услышано: '+s+(keys.length?' → введено: '+keys.map(function(k){return k+'='+curVals[k];}).join(', '):'');
     if(!keys.length){
-      if(out.moved){var cf0=fieldSeq[v6Cursor];if(cf0){v5Focus(cf0);speak('Поле: '+fieldLabel(cf0)+'. Назовите число.');}}
-      else speak('Не поняла значения. Назовите поле — икс, игрек, дальность, дир угол — и число.');
+      if(out.moved){var cf0=fieldSeq[v6Cursor];if(cf0){if(typeof v5Focus==='function')v5Focus(cf0);speak('Поле: '+fieldLabel(cf0)+'. Назовите число.');}}
+      else speak('Не поняла значения. Назовите поле — икс, игрек, даль, угол — и число.');
       return;
     }
-    v5Focus(fieldSeq[v6Cursor]);
+    if(typeof v5Focus==='function')v5Focus(fieldSeq[v6Cursor]);
     var parts=keys.map(function(k){
       var f2=null;for(var q=0;q<fieldSeq.length;q++)if(fieldSeq[q].id===k)f2=fieldSeq[q];
       return fieldLabel(f2)+(out.over[k]?' (перезаписано)':'')+' = '+curVals[k];
@@ -1563,102 +1353,18 @@ function handleTranscript(text){
   if(vc)vc.textContent='услышано: '+s;
   speak('Не расслышала числа. Скажите число, «дальше» или название поля.');
 }
-(function(){
-  if(typeof handleTranscript!=='function')return;
-  var orig=handleTranscript;
-  window.handleTranscript=function(text){
-    var r=orig.call(this,v6Normalize(text));
-    var snap={vals:JSON.parse(JSON.stringify(curVals||{})),cur:v6Cursor,
-              echo:(document.getElementById('voiceCmd')||{}).textContent||''};
-    var heal=function(){
-      var vc=document.getElementById('voiceCmd');
-      var dirty=Object.keys(snap.vals).some(function(k){return curVals[k]!==snap.vals[k];});
-      if(dirty){
-        for(var k in snap.vals)curVals[k]=snap.vals[k];
-        LS.set('vals_'+curTask,curVals);
-        renderTask();fillInputs(curVals);
-        v6Cursor=Math.min(snap.cur,fieldSeq.length-1);
-        var f=fieldSeq[v6Cursor];if(f)v5Focus(f);
-      }
-      if(vc&&snap.echo&&vc.textContent!==snap.echo)vc.textContent=snap.echo;
-    };
-    setTimeout(heal,500);setTimeout(heal,1200);
-    return r;
-  };
-})();
+var v6LastX='',v6LastT2=0;
+/* чистка при старте */
+setTimeout(v6SanitizeAll,600);
+/* лёгкий страж: только чтение значений, раз в 1.5 сек — тормозов нет */
+setInterval(v6SanitizeAll,1500);
+/* подсказка на вкладке «Голос» */
 if(hasDoc){
   document.querySelectorAll('#tab-voice .hint').forEach(function(el){
-    if(/дир угол/.test(el.textContent))
-      el.innerHTML='Числа заполняют <b>текущее поле</b>. Переход: «дальше»/«назад» или название поля: «икс», «игрек», «даль» (дальность), «угол» (дир. угол) — короткие слова распознаются надёжнее всего; можно и полностью: «дальность», «дирекционный угол». Для второго пункта: «икс бе», «игрек бе», «угол бе». «Семь сорок пять» — 7.45, «восемнадцать пятьсот» — 18500. «Заново» — очистить поля.';
+    if(/подставятся в поля по порядку/.test(el.textContent))
+      el.innerHTML='Числа заполняют <b>текущее поле</b>. Переход: «дальше»/«назад» или название поля: «икс», «игрек», «даль» (дальность), «угол» (дир. угол) — короткие слова распознаются надёжнее всего; можно и полностью: «дальность», «дирекционный угол». Для второго пункта: «икс бе», «игрек бе», «угол бе». «Семь сорок пять» — 7.45, «восемнадцать пятьсот» — 18500. «Заново» — очистить поля (задача не меняется).';
   });
 }
-</script>
-<script>
-/* ===== Патч 8: чистка полей без цикла — только по событию, без тормозов ===== */
-function v6CleanRaw(s){
-  var t=String(s==null?'':s).trim();
-  if(!/[а-яa-z]/i.test(t))return null;            /* чисто число — не трогаем */
-  var m=t.match(/^(-?\d+(?:[.,]\d+)?)([\s\S]*)$/);
-  if(m){
-    var base=parseFloat(m[1].replace(',','.'));
-    var rest=m[2].toLowerCase().replace(/ё/g,'е');
-    var its=(typeof v6Numbers==='function'?v6Numbers(rest):[]).filter(function(x){return x.v!=null;});
-    if(!its.length)return String(m[1].replace(',','.'));
-    var add=0;its.forEach(function(x){add+=x.v;});
-    return String(base+add);                       /* «18000пятьсот» -> 18500 */
-  }
-  if(typeof v6Numbers==='function'){
-    var all=v6Numbers(t).filter(function(x){return x.v!=null;});
-    if(all.length===1)return String(all[0].v);
-  }
-  return null;
-}
-function v6SanitizeOnce(){
-  if(typeof fieldSeq==='undefined'||!fieldSeq||!fieldSeq.length)return;
-  var changed=false;
-  fieldSeq.forEach(function(f){
-    if(!f)return;
-    var v=curVals[f.id];
-    if(v==null||typeof v!=='string'||!/[а-яa-z]/i.test(v))return;
-    var nv=v6CleanRaw(v);
-    if(nv!=null&&nv!==v){curVals[f.id]=nv;changed=true;}
-  });
-  if(changed){LS.set('vals_'+curTask,curVals);renderTask();fillInputs(curVals);}
-}
-/* поправки распознавания: «пяться сот» и похожие оговорки */
-try{
-  if(typeof V9_FIX==='object'&&V9_FIX){
-    V9_FIX['пяться']='пятьсот';V9_FIX['пятс']='пятьсот';V9_FIX['пятся']='пятьсот';
-    V9_FIX['тристо']='триста';V9_FIX['двесто']='двести';
-  }
-}catch(e){}
-/* чистка при старте и после каждой голосовой фразы — без setInterval */
-if(typeof v6CleanRaw==='function')setTimeout(v6SanitizeOnce,600);
-(function(){
-  if(typeof handleTranscript!=='function')return;
-  var orig=handleTranscript;
-  window.handleTranscript=function(text){
-    var r=orig.call(this,text);
-    setTimeout(v6SanitizeOnce,400);
-    /* укреплённая защита от встроенного перебивателя (в т.ч. «восемнадцать»->8) */
-    var snap={vals:JSON.parse(JSON.stringify(curVals||{})),cur:v6Cursor,
-              echo:(document.getElementById('voiceCmd')||{}).textContent||''};
-    var heal=function(){
-      var vc=document.getElementById('voiceCmd');
-      var dirty=Object.keys(snap.vals).some(function(k){return curVals[k]!==snap.vals[k];});
-      if(dirty){
-        for(var k in snap.vals)curVals[k]=snap.vals[k];
-        LS.set('vals_'+curTask,curVals);
-        renderTask();fillInputs(curVals);
-        v6Cursor=Math.min(snap.cur,fieldSeq.length-1);
-        var f=fieldSeq[v6Cursor];if(f)v5Focus(f);
-      }
-      if(vc&&snap.echo&&vc.textContent!==snap.echo)vc.textContent=snap.echo;
-    };
-    setTimeout(heal,700);setTimeout(heal,1500);setTimeout(heal,2500);
-    return r;
-  };
-})();
 </script>
 
 </body>
