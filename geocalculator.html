@@ -1977,6 +1977,361 @@ try{
 }catch(e){}
 })();
 </script>
+<script>
+/* ===== Патч 22: красный ночной режим; индикатор GPS; «Я» и «Вставить» в полях;
+импорт закладок списком; поделиться; сокращённые координаты; сворачиваемые карточки;
+«не гасить экран»; вкладка «Справка» (шпаргалка + тренажёр) ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+
+/* ---------- 0. Стили ---------- */
+var css=document.createElement('style');
+css.textContent=[
+'body.red{--bg:#170909;--card:#200d0d;--tx:#f2cfc9;--mut:#bb8f88;--acc:#e0483d;--acc2:#2c1110;--line:#3d1a17;--warn:#ff9d8a;--ok:#ff8f7a}',
+'.card h3{cursor:pointer;user-select:none}.card h3:after{content:" ▾";color:var(--mut);font-size:12px}.card.fold h3:after{content:" ▸"}.card.fold>*:not(h3){display:none}',
+'.ptacts{display:flex;gap:6px;margin:4px 0 2px;flex-wrap:wrap}.ptacts .btn{margin:0}',
+'.geobadge{font-size:12px;padding:2px 8px;border-radius:8px;background:var(--acc2);border:1px solid var(--line);margin-top:6px;display:inline-block}',
+'.geobadge.bad{color:var(--warn);border-color:var(--warn)}',
+'.resbtns{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}.resbtns .btn{margin:0;flex:0 0 auto}',
+'.bigta{width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--tx);font-size:15px}'
+].join('\n');
+document.head.appendChild(css);
+
+/* ---------- 1. Тема: светлая → тёмная → красная (цикл по 🌓) ---------- */
+var oldBtn=document.getElementById('themeBtn');
+if(oldBtn){
+  var nb=oldBtn.cloneNode(false);nb.id='themeBtn';nb.className='chip';nb.title='Тема';
+  oldBtn.parentNode.replaceChild(nb,oldBtn); /* убираем старый обработчик */
+  var cycle=function(){
+    var red=document.body.classList.contains('red'),
+        dark=document.body.classList.contains('dark');
+    var st=red?'red':(dark?'dark':'light');
+    var nx=st==='light'?'dark':(st==='dark'?'red':'light');
+    document.body.classList.remove('dark','red');
+    if(nx==='dark')document.body.classList.add('dark');
+    if(nx==='red')document.body.classList.add('red');
+    S.dark=(nx==='dark');S.red=(nx==='red');saveS();
+  };
+  nb.addEventListener('click',cycle);
+  if(S.red)document.body.classList.add('red');
+  else if(S.dark)document.body.classList.add('dark');
+}
+
+/* ---------- 2. Настройки: галочки красного режима и «не гасить экран» ---------- */
+var setUnits=document.getElementById('setUnits');
+var setCard=setUnits?setUnits.closest('.card'):null;
+var cbW=null;
+if(setCard&&!document.getElementById('setRed')){
+  var rowR=document.createElement('div');rowR.className='switchrow';
+  rowR.innerHTML='<span>Красный ночной режим</span><input type="checkbox" id="setRed">';
+  setCard.appendChild(rowR);
+  var rowW=document.createElement('div');rowW.className='switchrow';
+  rowW.innerHTML='<span>Не гасить экран, пока открыто приложение<span class="hint">Батарея разряжается быстрее</span></span><input type="checkbox" id="setWake">';
+  setCard.appendChild(rowW);
+  var cbR=document.getElementById('setRed');cbW=document.getElementById('setWake');
+  cbR.checked=!!S.red;cbW.checked=!!S.wake;
+  cbR.addEventListener('change',function(){S.red=cbR.checked;document.body.classList.toggle('red',S.red);saveS();});
+  cbW.addEventListener('change',function(){S.wake=cbW.checked;saveS();applyWake();});
+}
+/* Wake Lock: экран не гаснет, пока приложение открыто */
+var wlLock=null;
+function applyWake(){
+  try{
+    if(S.wake&&navigator.wakeLock&&navigator.wakeLock.request){
+      if(!wlLock)navigator.wakeLock.request('screen').then(function(l){
+        wlLock=l;l.addEventListener('release',function(){wlLock=null;});
+      }).catch(function(){});
+    }else if(!S.wake&&wlLock){wlLock.release().catch(function(){});wlLock=null;}
+  }catch(e){}
+}
+document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')applyWake();});
+if(S.wake)applyWake();
+
+/* ---------- 3. Сокращённые координаты + индикатор GPS ---------- */
+function shortXY(X,Y){
+  function part(v){var km=Math.floor(v/1000)%100,c=Math.floor(((v%1000)+1000)%1000/100);return km+'-'+c;}
+  var zone=Math.floor(Y/1e6)||0,Yin=Y-zone*1e6;
+  return 'сокр.: X '+part(X)+' · Y '+part(Yin)+' (до 100 м) · квадрат '+part(X).split('-')[0]+'/'+part(Yin).split('-')[0]+' · зона '+(zone||'—');
+}
+setInterval(function(){
+  var card=document.getElementById('coordsCard');if(!card)return;
+  var b=document.getElementById('geoBadge');
+  if(!b){b=document.createElement('div');b.id='geoBadge';b.className='geobadge';card.appendChild(b);}
+  if(!myPos){
+    b.textContent='GPS: '+(myPosErr||'нет данных — нажмите «Обновить»');b.classList.add('bad');
+  }else{
+    var acc=myPos.acc||0,age=Math.round((Date.now()-myPos.ts)/1000);
+    var agetxt=age<15?'свежая':(age<60?age+' сек назад':Math.round(age/60)+' мин назад');
+    b.textContent='точность ±'+Math.round(acc)+' м · '+agetxt+(acc>20?' · под открытым небом точнее':'');
+    b.classList.toggle('bad',acc>20);
+    var sc=document.getElementById('shortCoords');
+    if(!sc){sc=document.createElement('div');sc.id='shortCoords';sc.className='hint';card.appendChild(sc);}
+    sc.textContent=shortXY(myPos.sk.X,myPos.sk.Y);
+  }
+},1000);
+
+/* ---------- 4. Парсер «текст → X, Y» (для кнопки «Вставить» и импорта) ---------- */
+function parseCoordsLine(s){
+  s=String(s||'');
+  var m=s.match(/X\s*[=:]\s*([-+]?\d{3,8}(?:[.,]\d+)?)\s*[,;\s]+Y\s*[=:]\s*([-+]?\d{3,8}(?:[.,]\d+)?)/i);
+  if(m)return{x:+m[1].replace(',','.'),y:+m[2].replace(',','.')};
+  var nums=s.match(/[-+]?\d{4,8}(?:[.,]\d+)?/g);
+  if(nums&&nums.length>=2)return{x:+nums[0].replace(',','.'),y:+nums[1].replace(',','.')};
+  return null;
+}
+function setPtFromXY(pt,x,y){
+  var xi=pt.querySelector('input[id$="X"]'),yi=pt.querySelector('input[id$="Y"]');
+  if(xi){xi.value=String(x);xi.dispatchEvent(new Event('input',{bubbles:true}));}
+  if(yi){yi.value=String(y);yi.dispatchEvent(new Event('input',{bubbles:true}));}
+}
+function openCoordSheet(cb){
+  var h='<h3>Вставить координаты</h3><div class="hint">Одной строкой: «6012345 7412345» или «X=6012345, Y=7412345». Первое большое число — X, второе — Y.</div>'
+   +'<div class="f"><textarea id="cpTxt" rows="3" class="bigta"></textarea></div>'
+   +'<button class="btn" id="cpOk">Разобрать</button><button class="btn sec" id="cpCancel">Отмена</button>';
+  var ov=document.getElementById('picker');
+  document.getElementById('pickerBody').innerHTML=h;ov.classList.remove('hidden');
+  var t=document.getElementById('cpTxt');
+  try{if(navigator.clipboard&&navigator.clipboard.readText)navigator.clipboard.readText().then(function(v){if(v)t.value=v;}).catch(function(){});}catch(e){}
+  document.getElementById('cpOk').onclick=function(){
+    var p=parseCoordsLine(t.value);
+    if(p){cb(p.x,p.y);closeSheet();}else{t.focus();t.style.borderColor='var(--warn)';}
+  };
+  document.getElementById('cpCancel').onclick=closeSheet;
+  setTimeout(function(){t.focus();},50);
+}
+
+/* ---------- 5. Кнопки «Я» и «Вставить» в полях пунктов задач ---------- */
+function addPtButtons(){
+  document.querySelectorAll('#taskForm .pt').forEach(function(pt){
+    if(pt.querySelector('.ptacts'))return;
+    var title=pt.querySelector('.pttitle');if(!title)return;
+    var bar=document.createElement('div');bar.className='ptacts';
+    var bMe=document.createElement('button');bMe.className='btn mini sec';bMe.textContent='Я';
+    bMe.addEventListener('click',function(){
+      if(!myPos){if(typeof speak==='function')speak('Мои координаты не определены. Нажмите кнопку с геометкой.');return;}
+      setPtFromXY(pt,Math.round(myPos.sk.X*10)/10,Math.round(myPos.sk.Y*10)/10);
+    });
+    var bPaste=document.createElement('button');bPaste.className='btn mini sec';bPaste.textContent='⌗ Вставить';
+    bPaste.addEventListener('click',function(){openCoordSheet(function(x,y){setPtFromXY(pt,x,y);});});
+    bar.appendChild(bMe);bar.appendChild(bPaste);
+    title.after(bar);
+  });
+}
+var p22RT=window.renderTask;
+if(typeof p22RT==='function'){window.renderTask=function(){p22RT();setTimeout(addPtButtons,0);};}
+setTimeout(addPtButtons,400);
+
+/* ---------- 6. Пакетный импорт закладок ---------- */
+function parseBmLine(line,idx){
+  var s=String(line||'').trim();if(!s)return null;
+  var toks=[],re=/[-+]?\d+(?:[.,]\d+)?/g,m;
+  while((m=re.exec(s))!==null){
+    if(m[0].replace(/[-+.,]/g,'').length>=3)toks.push({s:m[0],v:m[0]});
+  }
+  if(toks.length<2)return null;
+  var take=Math.min(3,toks.length);
+  var parts=toks.slice(toks.length-take).map(function(t){return +t.v.replace(',','.');});
+  var x=parts[0],y=parts[1],h=parts.length>2?parts[2]:NaN;
+  if(!isFinite(x)||!isFinite(y))return null;
+  var cut=s;
+  toks.slice(toks.length-take).forEach(function(t){cut=cut.split(t.s).join(' ');});
+  var name=cut.replace(/[,;=]+/g,' ').replace(/\s+/g,' ').trim()||('Пункт '+(idx+1));
+  return{name:name,x:x,y:y,h:isFinite(h)?h:null};
+}
+var bmAdd=document.getElementById('bmAddBtn');
+if(bmAdd&&!document.getElementById('bmImpBtn')){
+  var ib=document.createElement('button');ib.className='btn sec';ib.id='bmImpBtn';ib.textContent='⇪ Импорт списком';
+  bmAdd.after(ib);
+  ib.addEventListener('click',function(){
+    var h='<h3>Импорт закладок списком</h3><div class="hint">Каждый пункт с новой строки: «ОП-1 6012345 7412345» или «КНП 6012345 7412345 68» (третье число — высота). Первое большое число — X, второе — Y.</div>'
+     +'<div class="f"><textarea id="impTxt" rows="8" class="bigta"></textarea></div>'
+     +'<div class="f"><label>Группа для всех импортируемых</label><input id="impGrp" placeholder="Например: Разведка"></div>'
+     +'<button class="btn" id="impOk">Импортировать</button><button class="btn sec" id="impCancel">Отмена</button>';
+    var ov=document.getElementById('picker');
+    document.getElementById('pickerBody').innerHTML=h;ov.classList.remove('hidden');
+    document.getElementById('impCancel').onclick=closeSheet;
+    document.getElementById('impOk').onclick=function(){
+      var lines=document.getElementById('impTxt').value.split(/\n+/);
+      var grp=(document.getElementById('impGrp').value.trim())||'Импорт';
+      var ok=0,bad=0;
+      lines.forEach(function(l,i){
+        var p=parseBmLine(l,i);
+        if(p){bookmarks.push({id:Date.now()+i,name:p.name,group:grp,x:p.x,y:p.y,h:p.h});ok++;}
+        else if(l.trim())bad++;
+      });
+      LS.set('bookmarks',bookmarks);closeSheet();
+      renderBookmarks();fillPolarSelect();
+      if(typeof speak==='function')speak('Импортировано пунктов: '+ok+(bad?', не распознано строк: '+bad:''));
+    };
+  });
+}
+
+/* ---------- 7. Поделиться: у закладок и у результата ---------- */
+function shareText(t,btn){
+  if(navigator.share){navigator.share({text:t}).catch(function(){});return;}
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(t).then(function(){
+      if(btn){var o=btn.textContent;btn.textContent='✓';setTimeout(function(){btn.textContent=o;},1500);}
+    }).catch(function(){});
+    return;
+  }
+  if(typeof speak==='function')speak('Обмен недоступен, скопируйте текст вручную');
+}
+var p22RB=window.renderBookmarks;
+if(typeof p22RB==='function'){
+  window.renderBookmarks=function(){
+    p22RB();
+    document.querySelectorAll('#bmList .bmitem').forEach(function(it){
+      var acts=it.querySelector('.bmacts');if(!acts||acts.querySelector('[data-shr]'))return;
+      var b=document.createElement('button');b.className='btn mini sec';b.textContent='↗';b.setAttribute('data-shr','1');
+      b.addEventListener('click',function(){
+        var nm=it.querySelector('b'),co=it.querySelector('.bmcoord');
+        shareText((nm?nm.textContent:'Пункт')+' '+(co?co.textContent:''));
+      });
+      acts.appendChild(b);
+    });
+  };
+  setTimeout(function(){window.renderBookmarks();},300);
+}
+var trRes=document.getElementById('taskRes');
+if(trRes){
+  var mo=new MutationObserver(function(){
+    var r=document.getElementById('taskRes');
+    if(!r||!r.querySelector('.res')||r.querySelector('.resbtns'))return;
+    var bar=document.createElement('div');bar.className='resbtns';
+    var bS=document.createElement('button');bS.className='btn mini sec';bS.textContent='↗ Поделиться';
+    bS.addEventListener('click',function(){shareText(r.innerText,bS);});
+    var bC=document.createElement('button');bC.className='btn mini sec';bC.textContent='⌗ Сокращённые';
+    bC.addEventListener('click',function(){
+      var nums=(r.innerText.match(/\d{5,7}/g)||[]);
+      var out='В результате нет двух полных координат — сократить нечего.';
+      if(nums.length>=2)out=shortXY(+nums[0],+nums[1]);
+      var sc=r.querySelector('.shortOut');
+      if(!sc){sc=document.createElement('div');sc.className='hint shortOut';r.appendChild(sc);}
+      sc.textContent=out;
+    });
+    bar.appendChild(bS);bar.appendChild(bC);
+    r.appendChild(bar);
+  });
+  mo.observe(trRes,{childList:true,subtree:true});
+}
+
+/* ---------- 8. Сворачиваемые карточки ---------- */
+document.addEventListener('click',function(e){
+  var h=e.target.closest?e.target.closest('.card h3'):null;
+  if(h)h.parentElement.classList.toggle('fold');
+});
+
+/* ---------- 9. Вкладка «Справка»: шпаргалка + тренажёр ---------- */
+var navEl=document.querySelector('nav'),mainEl=document.querySelector('main');
+if(navEl&&mainEl&&!document.getElementById('tab-ref')){
+  var sec=document.createElement('section');sec.id='tab-ref';sec.className='tab';
+  sec.innerHTML=
+   '<div class="card"><h3>📐 Шпаргалка по тысячным</h3>'
+   +'<div class="hint"><b>Д = В × 1000 / У</b> — дальность (м), если известен размер предмета В (м) и угол У (в делениях).</div>'
+   +'<div class="hint"><b>В = Д × У / 1000</b> — размер или высота объекта по дальности и углу.</div>'
+   +'<div class="hint">Поправка при углах больше 3-00: к высоте +5% (коэффициент 1,05), к дальности −5% (0,95).</div>'
+   +'<div class="hint"><b>Типовые размеры предметов:</b></div>'
+   +'<div class="hint">человек — 1,7 м · мотоцикл — 2 м · легковой автомобиль — 4,5 м · грузовой — 6,5 м · танк — 7 м (длина) · БТР — 6 м · орудие — 4 м · столб связи — 6–8 м · одноэтажный дом — 5 м · двухэтажный — 8 м · дерево — 15–20 м · железнодорожный вагон — 25 м.</div>'
+   +'<div class="hint">Пример: столб (6 м) под углом 0-15 → Д = 6×1000/15 = 400 м.</div>'
+   +'</div>'
+   +'<div class="card"><h3>🎯 Тренажёр</h3>'
+   +'<div class="f"><label>Режим</label><select id="trMode" class="setv">'
+   +'<option value="inv">Обратная задача: угол и дальность</option>'
+   +'<option value="mil">Перевод: деления ↔ градусы</option>'
+   +'<option value="mil2">Формула тысячной: угол или дальность</option>'
+   +'</select></div>'
+   +'<button class="btn sec" id="trNew">Новая задача</button>'
+   +'<div id="trQ" class="res" style="margin-top:8px">Нажмите «Новая задача».</div>'
+   +'<div class="row"><div class="f"><label id="trL1">Ответ 1</label><input id="trA1" inputmode="decimal"></div>'
+   +'<div class="f" id="trW2"><label>Ответ 2</label><input id="trA2" inputmode="decimal"></div></div>'
+   +'<button class="btn" id="trCheck">Проверить</button>'
+   +'<div id="trOut" class="res" style="display:none"></div>'
+   +'</div>';
+  mainEl.appendChild(sec);
+  var nb2=document.createElement('button');nb2.dataset.tab='ref';
+  nb2.innerHTML='<span class="ic">📚</span>Справка';
+  nb2.addEventListener('click',function(){
+    document.querySelectorAll('main .tab').forEach(function(t){t.classList.toggle('on',t.id==='tab-ref');});
+    document.querySelectorAll('nav button').forEach(function(b){b.classList.toggle('on',b.dataset.tab==='ref');});
+    try{window.scrollTo(0,0);}catch(e){}
+  });
+  navEl.appendChild(nb2);
+}
+
+/* ---------- 10. Тренажёр: логика ---------- */
+function rndInt(a,b){return a+Math.floor(Math.random()*(b-a+1));}
+function fmtMils(m){m=((m%6000)+6000)%6000;return Math.floor(m/100)+'-'+String(m%100).padStart(2,'0');}
+var trQ=null;
+function trOutShow(){var o=document.getElementById('trOut');o.style.display='block';}
+function trNew(){
+  var mode=document.getElementById('trMode').value,q=document.getElementById('trQ'),w2=document.getElementById('trW2');
+  var o=document.getElementById('trOut');o.style.display='none';o.textContent='';
+  document.getElementById('trA1').value='';document.getElementById('trA2').value='';
+  document.getElementById('trL1').textContent='Ответ 1';
+  w2.style.display='';
+  if(mode==='inv'){
+    var x1=rndInt(1000,40000),y1=rndInt(1000,40000);
+    var dx=rndInt(-8000,8000),dy=rndInt(-8000,8000);
+    if(Math.abs(dx)<300)dx=300*Math.sign(dx||1);
+    if(Math.abs(dy)<300)dy=300*Math.sign(dy||1);
+    var d=Math.hypot(dx,dy),a=Math.atan2(dy,dx)*R2D;if(a<0)a+=360;
+    var mils=Math.round(a/0.06)%6000;
+    trQ={mode:'inv',x1:x1,y1:y1,x2:x1+dx,y2:y1+dy,d:Math.round(d),mils:mils};
+    q.innerHTML='Пункт A: X='+x1+', Y='+y1+'<br>Пункт B: X='+(x1+dx)+', Y='+(y1+dy)
+      +'<div class="hint">Найдите дирекционный угол (формат 12-50 или 1250) и дальность (м). Угол — в поле «Ответ 1», дальность — в «Ответ 2».</div>';
+  }else if(mode==='mil'){
+    var dels=rndInt(50,5950),deg=+(dels*0.06).toFixed(2);
+    if(Math.random()<0.5){trQ={mode:'mil',ans:deg,tol:0.05};q.textContent='Сколько градусов в '+fmtMils(dels)+' делений?';}
+    else{trQ={mode:'mil',ans:dels,tol:1};q.textContent='Сколько делений в '+deg+'°?';}
+    w2.style.display='none';
+  }else{
+    if(Math.random()<0.5){
+      var D=rndInt(300,5000),Ssz=rndInt(2,30);
+      var ang=Math.round(Ssz*1000/D);
+      trQ={mode:'mil2',kind:'ang',ans:ang,D:D,S:Ssz};
+      q.innerHTML='Дальность '+D+' м, размер предмета '+Ssz+' м.<div class="hint">Угол на предмет в делениях? (можно числом: 25 или 0-25)</div>';
+    }else{
+      var ang2=rndInt(5,600),Ssz2=rndInt(2,30);
+      var Dd=Math.round(Ssz2*1000/ang2);
+      trQ={mode:'mil2',kind:'D',ans:Dd,S:Ssz2,ang:ang2};
+      q.innerHTML='Размер предмета '+Ssz2+' м, угол на него '+fmtMils(ang2)+' делений.<div class="hint">Дальность до предмета в метрах?</div>';
+    }
+    w2.style.display='none';
+  }
+}
+function trCheck(){
+  var o=document.getElementById('trOut');trOutShow();
+  if(!trQ){o.textContent='Сначала нажмите «Новая задача».';return;}
+  var v1=num(document.getElementById('trA1').value),
+      a2el=document.getElementById('trA2'),v2=num(a2el.value);
+  if(trQ.mode==='inv'){
+    if(isNaN(v1)||isNaN(v2)){o.textContent='Введите оба ответа.';return;}
+    var uM=Math.round(((parseAngle(document.getElementById('trA1').value)||0)/0.06))%6000;
+    var okA=Math.abs(uM-trQ.mils)<=3,
+        okD=Math.abs(v2-trQ.d)<=Math.max(5,trQ.d*0.005);
+    o.textContent=(okA&&okD?'Верно! ':'Ошибка. ')
+      +'Разбор: dY = '+trQ.y2+'−'+trQ.y1+' = '+(trQ.y2-trQ.y1)+'; dX = '+trQ.x2+'−'+trQ.x1+' = '+(trQ.x2-trQ.x1)
+      +'; угол = атан2(dY, dX) = '+fmtMils(trQ.mils)+' дел.; дальность = корень(dX²+dY²) = '+trQ.d+' м.'
+      +(okA?'':(' Ваш угол: '+fmtMils(uM)+'.'))+(okD?'':(' Ваша дальность: '+v2+' м.'));
+  }else if(trQ.mode==='mil'){
+    if(isNaN(v1)){o.textContent='Введите ответ.';return;}
+    var ok=Math.abs(v1-trQ.ans)<=trQ.ans*0.01+0.01;
+    o.textContent=(ok?'Верно! ':'Ошибка. ')+'Правильный ответ: '+trQ.ans+(trQ.tol===1?' дел.':'°')+'. Перевод: 1 деление = 0,06°.';
+  }else{
+    if(isNaN(v1)){o.textContent='Введите ответ.';return;}
+    var ok2=Math.abs(v1-trQ.ans)<=Math.max(2,trQ.ans*0.02);
+    if(trQ.kind==='ang')o.textContent=(ok2?'Верно! ':'Ошибка. ')+'Разбор: У = В×1000/Д = '+trQ.S+'×1000/'+trQ.D+' = '+trQ.ans+' дел. ('+fmtMils(trQ.ans)+')';
+    else o.textContent=(ok2?'Верно! ':'Ошибка. ')+'Разбор: Д = В×1000/У = '+trQ.S+'×1000/'+trQ.ang+' = '+trQ.ans+' м.';
+  }
+}
+document.addEventListener('click',function(e){
+  if(e.target.id==='trNew')trNew();
+  if(e.target.id==='trCheck')trCheck();
+});
+})();
+</script>
 
 </body>
 </html>
