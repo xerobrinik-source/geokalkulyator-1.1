@@ -1436,6 +1436,85 @@ if(hasDoc){
   });
 }
 </script>
+<script>
+/* ===== Патч 10: все формы «тысяча» + слитные «тысячатриста» ===== */
+function v6SplitTokN(w){
+  w=String(w||'');if(!w)return[];
+  var parts=[],m=w.match(/^(\d+)(.*)$/);
+  if(m){parts.push(m[1]);w=m[2];}
+  while(w){
+    var ok=false;
+    for(var len=Math.min(w.length,14);len>=3;len--){
+      var a=w.slice(0,len);
+      if(NUMW[a]!==undefined||HUNDW[a]!==undefined){parts.push(a);w=w.slice(len);ok=true;break;}
+    }
+    if(ok)continue;
+    var t=w.match(/^(тысяч[ауиь]?|тыщ[ауи]?)(.*)$/);   /* тысяча/тысячу/тысячи/тысячь/тыщу... */
+    if(t){parts.push(t[1]);w=t[2]||'';continue;}
+    break;
+  }
+  if(w)parts.push(w);
+  return parts;
+}
+function v6Numbers(text){
+  var s=String(text||'').toLowerCase().replace(/ё/g,'е');
+  s=s.replace(/(\d)[.,\s\u00A0]+000(?![\d.,])/g,'$1000');
+  /* форма «тысячя/тысячь/тыщу» -> «тысяч», слитное «тысячатриста» разрежется в v6SplitTokN */
+  var raw=s.split(/[^а-яa-z0-9]+/).filter(Boolean).filter(function(w){return w!=='и';});
+  var toks=[];
+  raw.forEach(function(w){
+    if(typeof V9_FIX!=='undefined'&&V9_FIX[w])w=V9_FIX[w];
+    toks=toks.concat(v6SplitTokN(w));
+  });
+  if(!/\d/.test(s))return v6WordsOnly(toks);
+  var items=[],cur=null,zrun=0,intPart=null,fracNum=null,inFrac=false,neg=false;
+  var sg=function(v){return neg?-v:v;};
+  var flush=function(){
+    if(cur!=null){items.push({v:sg(cur)});cur=null;neg=false;}
+    if(zrun>0){items.push({z:sg(zrun)});zrun=0;neg=false;}
+    if(inFrac&&fracNum!=null){items.push({v:sg((intPart||0)+(fracNum<10?fracNum/10:fracNum/100))});fracNum=null;neg=false;}
+    inFrac=false;intPart=null;
+  };
+  for(var i=0;i<toks.length;i++){
+    var w=toks[i];
+    if(w==='минус'){neg=true;continue;}
+    if(/^\d+$/.test(w)){
+      var v=parseInt(w,10);
+      if(inFrac){fracNum=(fracNum==null?0:fracNum*10)+v;continue;}
+      if(cur!=null&&/^\d{3}$/.test(w)){cur=cur*1000+v;continue;}
+      flush();cur=sg(v);neg=false;continue;
+    }
+    if(w==='ноль'||w==='нуль'){if(cur!=null)zrun++;else{flush();items.push({v:sg(0)});neg=false;}continue;}
+    var x=(NUMW[w]!==undefined)?NUMW[w]:((HUNDW[w]!==undefined)?HUNDW[w]:null);
+    if(x!=null){
+      if(inFrac){fracNum=(fracNum==null?0:fracNum*10)+x;continue;}
+      if(x>=100){
+        if(cur!=null&&cur>0&&cur<100)cur=cur*1000+x;
+        else if(cur!=null&&cur%1000===0)cur+=x;
+        else{if(cur!=null)flush();cur=sg(x);}
+        neg=false;
+      }
+      else if(cur!=null&&x>=20){if(cur>=100&&cur%100===0){cur+=x;}else{flush();cur=sg(x);neg=false;}}
+      else if(cur!=null&&x<10&&cur>=20){cur+=x;}
+      else if(cur!=null){flush();cur=sg(x);neg=false;}
+      else{cur=sg(x);neg=false;}
+      continue;
+    }
+    if(/^тысяч/.test(w)||/^тыщ/.test(w)){
+      cur=(cur==null?1000:cur*1000);
+      var nx=toks[i+1];
+      if(!(nx&&(nx in NUMW||nx in HUNDW||/^\d+$/.test(nx))))flush();
+      continue;
+    }
+    if(w==='целых'||w==='целая'){inFrac=true;intPart=sg(cur||0);cur=null;neg=false;zrun=0;fracNum=null;continue;}
+    if(w==='десятых'||w==='десятая'){if(inFrac&&fracNum!=null){items.push({v:sg((intPart||0)+fracNum/10)});neg=false;}inFrac=false;fracNum=null;intPart=null;continue;}
+    if(w==='сотых'||w==='сотая'){if(inFrac&&fracNum!=null){items.push({v:sg((intPart||0)+fracNum/100)});neg=false;}inFrac=false;fracNum=null;intPart=null;continue;}
+    flush();
+  }
+  flush();
+  return items;
+}
+</script>
 
 </body>
 </html>
