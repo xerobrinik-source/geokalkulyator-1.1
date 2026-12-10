@@ -1902,6 +1902,81 @@ window.speak=function(text,then){
 };
 })();
 </script>
+<script>
+/* ===== Патч 21: Высоты — правильный порядок (превышение/отметка) и поправка только при угле > 3-00 ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+function solveHgtFix(v){
+  const Hmy=num(v.hH);
+  const addH=function(txt,B){
+    if(isFinite(Hmy)){
+      txt+='\nПревышение относительно вашей точки: +'+fmtM(B)+' м'
+          +'\nОтметка объекта: '+fmtM(Hmy+B)+' м';
+    }
+    return txt;
+  };
+  if((v.hMode||'dist')==='dist'){
+    const D=num(v.hD),ang=parseAngle(v.hA);
+    if(!(D>0)||isNaN(ang))return{err:'Заполните дальность и угол на объект.'};
+    let B,txt='Высоты:\n';
+    if(S.units==='mil'){
+      const dels=ang/0.06;
+      const B1=D*dels/1000;
+      if(dels>300){B=B1*1.05;txt+='Высота объекта (по формуле тысячных): '+fmtM(B1)+' м\nС поправкой +5%: '+fmtM(B)+' м';}
+      else{B=B1;txt+='Высота объекта: '+fmtM(B)+' м (угол меньше 3-00 — без поправки)';}
+    }else{
+      B=D*Math.tan(ang*D2R);
+      txt+='Высота объекта: '+fmtM(B)+' м';
+    }
+    txt=addH(txt,B);
+    txt+='\nДальность: '+fmtM(D)+' м; угол: '+fmtAngle(ang);
+    return{ok:true,html:txt,voice:'Высота объекта '+fmtM(B)+' метров'};
+  }else{
+    const size=num(v.hS),ang=parseAngle(v.hA);
+    const ang2raw=String(v.hA2==null?'':v.hA2).trim();
+    const hasA2=ang2raw!==''&&isFinite(parseAngle(ang2raw));
+    const ang2=hasA2?parseAngle(ang2raw):NaN;
+    if(!(size>0)||isNaN(ang))return{err:'Заполните размер предмета и угол на него.'};
+    let D1,D2,corr=false;
+    if(S.units==='mil'){
+      const dels=ang/0.06;
+      D1=size*1000/dels;
+      if(dels>300){D2=D1*0.95;corr=true;}
+      else D2=D1;
+    }else{D1=D2=size/Math.tan(ang*D2R);}
+    let Bobj;
+    if(hasA2){
+      if(S.units==='mil'){const dels2=ang2/0.06;Bobj=D2*dels2/1000*(dels2>300?1.05:1);}
+      else Bobj=D2*Math.tan(ang2*D2R);
+    }else Bobj=size;
+    let txt='Высоты (по известному размеру):\nДальность: по формуле '+fmtM(D1)+' м'
+      +(corr?', с поправкой −5%: '+fmtM(D2)+' м':' (угол меньше 3-00 — без поправки)');
+    txt+='\nВысота объекта: '+fmtM(Bobj)+' м';
+    txt=addH(txt,Bobj);
+    txt+='\nУглы: на предмет '+fmtAngle(ang)+(hasA2?', на объект '+fmtAngle(ang2):'');
+    return{ok:true,html:txt,voice:'Высота объекта '+fmtM(Bobj)+' метров'};
+  }
+}
+try{if(typeof SOLVE!=='undefined'&&SOLVE)SOLVE.hgt=solveHgtFix;}catch(e){}
+/* обновить описание и подсказку задачи */
+try{if(typeof TASKS!=='undefined'&&TASKS&&TASKS.hgt)TASKS.hgt.desc='Высота объекта по формуле тысячных (поправка +5% — только при углах больше 3-00) и превышение.';}catch(e){}
+try{
+  const origRender=window.renderTask;
+  if(typeof origRender==='function'){
+    window.renderTask=function(){
+      try{origRender.apply(this,arguments);}catch(e){}
+      try{
+        if(curTask==='hgt'){
+          const el=document.getElementById('taskForm');
+          if(el){const hs=el.querySelectorAll('.hint');if(hs.length)hs[hs.length-1].innerHTML='В = Д × У / 1000; поправка +5% (коэффициент 1,05) — только при углах больше 3-00. Превышение = высота объекта. Отметка объекта = своя высота + превышение.';}
+        }
+      }catch(e){}
+    };
+  }
+}catch(e){}
+})();
+</script>
 
 </body>
 </html>
