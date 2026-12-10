@@ -2841,6 +2841,159 @@ try{
 }catch(e){}
 })();
 </script>
+<script>
+/* ===== Патч 27: тренажёр — возвращена прямая задача, сокращённые координаты везде ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+
+/* подменяем кнопки новыми id — обработчики патчей 22–25 на них не сработают */
+var oldN=document.getElementById('trNew25')||document.getElementById('trNew24')||document.getElementById('trNew');
+if(oldN){var bn=document.createElement('button');bn.className='btn sec';bn.id='trNew27';bn.textContent='Новая задача';oldN.replaceWith(bn);}
+var oldC=document.getElementById('trCheck25')||document.getElementById('trCheck24')||document.getElementById('trCheck');
+if(oldC){var bc=document.createElement('button');bc.className='btn';bc.id='trCheck27';bc.textContent='Проверить';oldC.replaceWith(bc);}
+
+/* список режимов: прежние + прямая задача */
+var sel=document.getElementById('trMode');
+if(sel){
+  var keep=sel.value||'inv';
+  sel.innerHTML='<option value="inv">Обратная задача по двум пунктам: угол и дальность</option>'
+   +'<option value="fwd">Прямая задача: координаты точки</option>'
+   +'<option value="d2m">Прямая: градусы → деления</option>'
+   +'<option value="m2d">Обратная: деления → градусы</option>'
+   +'<option value="mil2">Формула тысячной: угол или дальность</option>';
+  sel.value=(['inv','fwd','d2m','m2d','mil2'].indexOf(keep)>=0)?keep:'inv';
+}
+
+function rnd27(a,b){return a+Math.floor(Math.random()*(b-a+1));}
+function fmtMils27(m){m=((m%6000)+6000)%6000;return Math.floor(m/100)+'-'+String(m%100).padStart(2,'0');}
+function dels27(raw){
+  raw=String(raw||'').trim().replace(',','.');
+  var m=raw.match(/^(\d+)[-–](\d{1,3})$/);
+  if(m)return parseInt(m[1])*100+parseInt(m[2]);
+  if(/^\d+(\.\d+)?$/.test(raw))return parseFloat(raw);
+  return NaN;
+}
+function setLbl27(l1,l2){
+  var L=document.getElementById('trL1');if(L)L.textContent=l1;
+  var W=document.getElementById('trW2');
+  if(W){W.style.display=l2?'':'none';var LL=W.querySelector('label');if(LL)LL.textContent=l2||'';}
+}
+/* ответ-координата: сравнение с допуском ±5, принимает и полные (в тех же сотнях км), и сокращённые */
+function coordOk27(given,target){
+  if(!isFinite(given))return false;
+  var g=Math.round(given),t=Math.round(target);
+  if(Math.abs(g)>=100000)return Math.abs(g-t)<=5;
+  var diff=((g-(t%100000))%100000+100000)%100000;
+  return Math.min(diff,100000-diff)<=5;
+}
+
+var trQ27=null;
+function trNew27(){
+  var q=document.getElementById('trQ'),o=document.getElementById('trOut');
+  var mode=sel?sel.value:'inv';
+  o.style.display='none';o.textContent='';
+  document.getElementById('trA1').value='';document.getElementById('trA2').value='';
+  if(mode==='inv'){
+    setLbl27('Дир. угол (например 21-03)','Дальность (м)');
+    var xA=rnd27(10000,89999),yA=rnd27(10000,89999);
+    var dx=rnd27(-9000,9000),dy=rnd27(-9000,9000);
+    if(Math.abs(dx)<400)dx=400*(dx<0?-1:1);
+    if(Math.abs(dy)<400)dy=400*(dy<0?-1:1);
+    var d=Math.hypot(dx,dy),a=Math.atan2(dy,dx)*R2D;if(a<0)a+=360;
+    trQ27={mode:'inv',xA:xA,yA:yA,xB:xA+dx,yB:yA+dy,d:Math.round(d),mils:Math.round(a/0.06)%6000};
+    q.innerHTML='Пункт A: X '+trQ27.xA+' · Y '+trQ27.yA+'<br>Пункт B: X '+trQ27.xB+' · Y '+trQ27.yB
+      +'<div class="hint">Координаты сокращённые. Найдите дирекционный угол (формат 21-03 или 2103) и дальность (м). Угол — в «Ответ 1», дальность — в «Ответ 2».</div>';
+  }else if(mode==='fwd'){
+    setLbl27('X точки B (сокр.)','Y точки B (сокр.)');
+    var x1=rnd27(10000,89999),y1=rnd27(10000,89999);
+    var mils=rnd27(0,5999),D=rnd27(300,9000),ang=mils*0.06;
+    trQ27={mode:'fwd',X1:x1,Y1:y1,D:D,mils:mils,
+      X2:Math.round(x1+D*Math.cos(ang*D2R)),
+      Y2:Math.round(y1+D*Math.sin(ang*D2R))};
+    /* держим ответы в тех же пределах, чтобы сокращённая запись была корректной */
+    if(trQ27.X2<0||trQ27.X2>199999||trQ27.Y2<0||trQ27.Y2>199999){
+      x1=rnd27(30000,69999);y1=rnd27(30000,69999);
+      trQ27.X1=x1;trQ27.Y1=y1;
+      trQ27.X2=Math.round(x1+D*Math.cos(ang*D2R));
+      trQ27.Y2=Math.round(y1+D*Math.sin(ang*D2R));
+    }
+    q.innerHTML='Пункт A: X '+trQ27.X1+' · Y '+trQ27.Y1
+      +'<br>Дир. угол на точку B: '+fmtMils27(mils)+' ('+ang.toFixed(2)+'°), дальность '+D+' м.'
+      +'<div class="hint">Координаты сокращённые. Найдите координаты точки B: X — в «Ответ 1», Y — в «Ответ 2».</div>';
+  }else if(mode==='d2m'){
+    setLbl27('Деления (например 762 или 12-62)','');
+    var dd=rnd27(50,5950),deg=+(dd*0.06).toFixed(2);
+    trQ27={mode:'d2m',dels:dd,deg:deg};
+    q.innerHTML='Переведите в деления угломера: <b>'+deg+'°</b><div class="hint">Ответ числом (например 762) или в формате 12-62.</div>';
+  }else if(mode==='m2d'){
+    setLbl27('Градусы (например 45.7)','');
+    var dm=rnd27(50,5950);
+    trQ27={mode:'m2d',dels:dm};
+    q.innerHTML='Переведите в градусы: <b>'+fmtMils27(dm)+' дел.</b><div class="hint">Ответ в градусах, например 45.7.</div>';
+  }else{
+    setLbl27('Ответ','');
+    if(Math.random()<0.5){
+      var D3=rnd27(300,5000),Sz=rnd27(2,30),ang3=Math.round(Sz*1000/D3);
+      trQ27={mode:'mil2',kind:'ang',ans:ang3,D:D3,S:Sz};
+      q.innerHTML='Дальность '+D3+' м, размер предмета '+Sz+' м.<div class="hint">Угол на предмет? Можно «0-06» или числом: 6.</div>';
+    }else{
+      var a4=rnd27(5,600),Sz2=rnd27(2,30),D4=Math.round(Sz2*1000/a4);
+      trQ27={mode:'mil2',kind:'D',ans:D4,S:Sz2,ang:a4};
+      q.innerHTML='Размер предмета '+Sz2+' м, угол на него '+fmtMils27(a4)+' дел.<div class="hint">Дальность в метрах?</div>';
+    }
+  }
+}
+function trCheck27(){
+  var o=document.getElementById('trOut');o.style.display='block';
+  if(!trQ27){o.textContent='Сначала нажмите «Новая задача».';return;}
+  var raw1=document.getElementById('trA1').value,v2=num(document.getElementById('trA2').value);
+  if(trQ27.mode==='inv'){
+    var uDeg=parseAngle(raw1),uM=isFinite(uDeg)?Math.round(uDeg/0.06)%6000:NaN;
+    if(isNaN(uM)||isNaN(v2)){o.textContent='Введите оба ответа: угол (например 21-03) и дальность.';return;}
+    var okA=Math.abs(uM-trQ27.mils)<=3,okD=Math.abs(v2-trQ27.d)<=Math.max(5,trQ27.d*0.005);
+    o.textContent=(okA&&okD?'Верно! ':'Ошибка. ')
+      +'Разбор: dX = '+trQ27.xB+'−'+trQ27.xA+' = '+(trQ27.xB-trQ27.xA)
+      +'; dY = '+trQ27.yB+'−'+trQ27.yA+' = '+(trQ27.yB-trQ27.yA)
+      +'; угол = атан2(dY, dX) = '+fmtMils27(trQ27.mils)
+      +'; дальность = корень(dX²+dY²) = '+trQ27.d+' м.'
+      +(okA?'':' Ваш угол: '+fmtMils27(uM)+'.')+(okD?'':' Ваша дальность: '+v2+' м.');
+  }else if(trQ27.mode==='fwd'){
+    if(!isFinite(num(raw1))||!isFinite(v2)){o.textContent='Введите обе координаты точки B (сокращённые или полные).';return;}
+    var okX=coordOk27(num(raw1),trQ27.X2),okY=coordOk27(v2,trQ27.Y2);
+    o.textContent=(okX&&okY?'Верно! ':'Ошибка. ')
+      +'Разбор: X₂ = X₁ + Д×cos(угла) = '+trQ27.X1+' + '+trQ27.D+'×cos('+(trQ27.mils*0.06).toFixed(2)+'°) = '+trQ27.X2
+      +'; Y₂ = Y₁ + Д×sin(угла) = '+trQ27.Y1+' + '+trQ27.D+'×sin(угла) = '+trQ27.Y2+'.'
+      +(okX?'':' Ваш X: '+raw1+'.')+(okY?'':' Ваш Y: '+document.getElementById('trA2').value+'.');
+  }else if(trQ27.mode==='d2m'){
+    var uD=dels27(raw1);
+    if(isNaN(uD)){o.textContent='Введите ответ числом или в формате 12-62.';return;}
+    var ok1=Math.abs(uD-trQ27.dels)<=2;
+    o.textContent=(ok1?'Верно! ':'Ошибка. ')+'Разбор: деления = градусы ÷ 0,06 = '+trQ27.deg+' ÷ 0,06 = '+trQ27.dels+' ('+fmtMils27(trQ27.dels)+').'+(ok1?'':' Ваш ответ: '+uD+'.');
+  }else if(trQ27.mode==='m2d'){
+    var uG=/^\d+[-–]\d{1,3}$/.test(String(raw1).trim())?dels27(raw1)*0.06:num(raw1);
+    if(isNaN(uG)){o.textContent='Введите градусы числом.';return;}
+    var corr=trQ27.dels*0.06,ok2=Math.abs(uG-corr)<=0.05;
+    o.textContent=(ok2?'Верно! ':'Ошибка. ')+'Разбор: градусы = деления × 0,06 = '+trQ27.dels+' × 0,06 = '+(+corr.toFixed(2))+'°.'+(ok2?'':' Ваш ответ: '+uG+'°.');
+  }else{
+    if(trQ27.kind==='ang'){
+      var uDe=dels27(raw1);
+      if(isNaN(uDe)){o.textContent='Введите угол: числом или в формате 0-06.';return;}
+      var ok3=Math.abs(uDe-trQ27.ans)<=1;
+      o.textContent=(ok3?'Верно! ':'Ошибка. ')+'Разбор: У = В×1000÷Д = '+trQ27.S+'×1000÷'+trQ27.D+' = '+trQ27.ans+' ('+fmtMils27(trQ27.ans)+').'+(ok3?'':' Ваш ответ: '+uDe+'.');
+    }else{
+      var v1=num(raw1);
+      if(isNaN(v1)){o.textContent='Введите дальность числом.';return;}
+      var ok4=Math.abs(v1-trQ27.ans)<=Math.max(2,trQ27.ans*0.02);
+      o.textContent=(ok4?'Верно! ':'Ошибка. ')+'Разбор: Д = В×1000÷У = '+trQ27.S+'×1000÷'+trQ27.ang+' = '+trQ27.ans+' м.'+(ok4?'':' Ваш ответ: '+v1+' м.');
+    }
+  }
+}
+var bn27=document.getElementById('trNew27'),bc27=document.getElementById('trCheck27');
+if(bn27)bn27.addEventListener('click',trNew27);
+if(bc27)bc27.addEventListener('click',trCheck27);
+})();
+</script>
 
 </body>
 </html>
