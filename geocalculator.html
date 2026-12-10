@@ -1554,6 +1554,40 @@ function v6Numbers(text){
   }
 })();
 </script>
+<script>
+/* ===== Патч 12: озвучка через нативный Android TTS ===== */
+(function(){
+  function nativeSpeak(){
+    try{
+      if(window.AndroidSpeech&&AndroidSpeech.speakText)return true;
+    }catch(e){}
+    return false;
+  }
+  if(typeof speak==='function'){
+    var orig=speak;
+    window.speak=function(text){
+      if(nativeSpeak()){
+        try{
+          var rate=1;try{rate=parseFloat(S&&S.rate)||1;}catch(e){}
+          AndroidSpeech.speakText(String(text||''),rate);
+          var vc=document.getElementById('voiceCmd');
+          if(vc&&String(text||'').length>60)vc.textContent='🔊 '+String(text);
+          return;
+        }catch(e){}
+      }
+      return orig.apply(this,arguments);
+    };
+  }
+  /* статус в строке под микрофоном */
+  setTimeout(function(){
+    if(!hasDoc)return;
+    var el=document.getElementById('micState');
+    if(el&&/TTS: отсутствует/.test(el.textContent||'')){
+      el.textContent='Нажмите и говорите · озвучка: нативный Android TTS';
+    }
+  },1200);
+})();
+</script>
 
 </body>
 </html>
