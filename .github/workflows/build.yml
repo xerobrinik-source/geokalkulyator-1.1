@@ -141,6 +141,8 @@ jobs:
           import android.os.Bundle
           import android.os.Handler
           import android.os.Looper
+import android.speech.tts.TextToSpeech
+import java.util.Locale
           import android.webkit.GeolocationPermissions
           import android.webkit.JavascriptInterface
           import android.webkit.PermissionRequest
@@ -163,6 +165,8 @@ jobs:
               private var wantedByPage = false
               private var loadingModel = false
               private val main = Handler(Looper.getMainLooper())
+              private var tts: TextToSpeech? = null
+              private var ttsOk = false
 
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
@@ -190,6 +194,12 @@ jobs:
                       }
                   }
                   w.addJavascriptInterface(SpeechBridge(), "AndroidSpeech")
+                  tts = TextToSpeech(this) { st ->
+                      ttsOk = (st == TextToSpeech.SUCCESS)
+                      if (ttsOk) {
+                          try { tts?.language = Locale("ru", "RU") } catch (e: Exception) {}
+                      }
+                  }
 
                   val wanted = arrayOf(
                       Manifest.permission.RECORD_AUDIO,
@@ -211,6 +221,9 @@ jobs:
                   speechService = null
                   try { model?.close() } catch (e: Exception) {}
                   model = null
+                  try { tts?.stop() } catch (e: Exception) {}
+                  try { tts?.shutdown() } catch (e: Exception) {}
+                  tts = null
                   super.onDestroy()
               }
 
@@ -353,6 +366,15 @@ jobs:
                           speechService = null
                           listening = false
                       }
+                  }
+                  @JavascriptInterface
+                  fun speakText(text: String, rate: Float) {
+                      val t = tts ?: return
+                      if (!ttsOk) return
+                      try {
+                          t.setSpeechRate(rate)
+                          t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "gc" + System.currentTimeMillis())
+                      } catch (e: Exception) {}
                   }
               }
 
