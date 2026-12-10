@@ -1594,50 +1594,68 @@ if(hasDoc){
 }
 </script>
 <script>
-/* ===== Патч 7: корневое лечение «18000пятьсот» — непрерывная очистка полей ===== */
+/* ===== Патч 8: чистка полей без цикла — только по событию, без тормозов ===== */
 function v6CleanRaw(s){
   var t=String(s==null?'':s).trim();
-  if(!/[а-яa-z]/i.test(t))return null;            /* чисто цифровое — не трогаем */
+  if(!/[а-яa-z]/i.test(t))return null;            /* чисто число — не трогаем */
   var m=t.match(/^(-?\d+(?:[.,]\d+)?)([\s\S]*)$/);
   if(m){
     var base=parseFloat(m[1].replace(',','.'));
     var rest=m[2].toLowerCase().replace(/ё/g,'е');
     var its=(typeof v6Numbers==='function'?v6Numbers(rest):[]).filter(function(x){return x.v!=null;});
-    if(!its.length)return String(m[1].replace(',','.'));   /* мусор был только текст: «7.45метра» -> 7.45 */
-    var add=0;its.forEach(function(x){add+=x.v;});          /* «пятьсот» -> +500 */
-    return String(base+add);                                 /* «18000пятьсот» -> 18500 */
+    if(!its.length)return String(m[1].replace(',','.'));
+    var add=0;its.forEach(function(x){add+=x.v;});
+    return String(base+add);                       /* «18000пятьсот» -> 18500 */
   }
-  /* вообще без цифр: «восемнадцать тысяч пятьсот» -> 18500 */
   if(typeof v6Numbers==='function'){
     var all=v6Numbers(t).filter(function(x){return x.v!=null;});
     if(all.length===1)return String(all[0].v);
   }
   return null;
 }
-function v6SanitizeAll(){
-  if(!fieldSeq||!fieldSeq.length)return;
+function v6SanitizeOnce(){
+  if(typeof fieldSeq==='undefined'||!fieldSeq||!fieldSeq.length)return;
   var changed=false;
   fieldSeq.forEach(function(f){
     if(!f)return;
     var v=curVals[f.id];
-    if(v==null||typeof v!=='string')return;
+    if(v==null||typeof v!=='string'||!/[а-яa-z]/i.test(v))return;
     var nv=v6CleanRaw(v);
     if(nv!=null&&nv!==v){curVals[f.id]=nv;changed=true;}
   });
   if(changed){LS.set('vals_'+curTask,curVals);renderTask();fillInputs(curVals);}
 }
-/* чистим старый мусор сразу после загрузки и затем постоянно */
-setTimeout(v6SanitizeAll,500);
-setInterval(v6SanitizeAll,400);
-/* и дополнительно — после каждой голосовой команды, до вывода ответа */
+/* поправки распознавания: «пяться сот» и похожие оговорки */
+try{
+  if(typeof V9_FIX==='object'&&V9_FIX){
+    V9_FIX['пяться']='пятьсот';V9_FIX['пятс']='пятьсот';V9_FIX['пятся']='пятьсот';
+    V9_FIX['тристо']='триста';V9_FIX['двесто']='двести';
+  }
+}catch(e){}
+/* чистка при старте и после каждой голосовой фразы — без setInterval */
+if(typeof v6CleanRaw==='function')setTimeout(v6SanitizeOnce,600);
 (function(){
   if(typeof handleTranscript!=='function')return;
   var orig=handleTranscript;
   window.handleTranscript=function(text){
     var r=orig.call(this,text);
-    v6SanitizeAll();
-    var vc=document.getElementById('voiceCmd');
-    if(vc)vc.textContent=vc.textContent.replace(/=([\d.,\u2011-]*)[а-яa-zА-ЯA-Z][^,)]*(?=[,)s]|$)/g,'=$1');
+    setTimeout(v6SanitizeOnce,400);
+    /* укреплённая защита от встроенного перебивателя (в т.ч. «восемнадцать»->8) */
+    var snap={vals:JSON.parse(JSON.stringify(curVals||{})),cur:v6Cursor,
+              echo:(document.getElementById('voiceCmd')||{}).textContent||''};
+    var heal=function(){
+      var vc=document.getElementById('voiceCmd');
+      var dirty=Object.keys(snap.vals).some(function(k){return curVals[k]!==snap.vals[k];});
+      if(dirty){
+        for(var k in snap.vals)curVals[k]=snap.vals[k];
+        LS.set('vals_'+curTask,curVals);
+        renderTask();fillInputs(curVals);
+        v6Cursor=Math.min(snap.cur,fieldSeq.length-1);
+        var f=fieldSeq[v6Cursor];if(f)v5Focus(f);
+      }
+      if(vc&&snap.echo&&vc.textContent!==snap.echo)vc.textContent=snap.echo;
+    };
+    setTimeout(heal,700);setTimeout(heal,1500);setTimeout(heal,2500);
     return r;
   };
 })();
