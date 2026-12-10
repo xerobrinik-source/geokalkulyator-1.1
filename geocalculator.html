@@ -1515,6 +1515,45 @@ function v6Numbers(text){
   return items;
 }
 </script>
+<script>
+/* ===== Патч 11: диагностика озвучки + текстовый резерв ===== */
+(function(){
+  function ttsReport(){
+    if(!hasDoc)return;
+    var el=document.getElementById('micState');
+    if(!el)return;
+    var lines=[];
+    if(typeof speechSynthesis==='undefined'){
+      lines.push('TTS: отсутствует (WebView без синтеза речи)');
+    }else{
+      var vs=[];
+      try{vs=speechSynthesis.getVoices()||[];}catch(e){}
+      var ru=vs.filter(function(v){return /^ru/i.test(v.lang||'')||/рус|ru/i.test(v.name||'');});
+      lines.push('TTS: есть · голосов: '+vs.length+' · русских: '+ru.length+(ru.length?(' («'+ru[0].name+'»)'):''));
+    }
+    lines.push('озвучка в настройках: '+(typeof S!=='undefined'&&S.voice?'вкл':'выкл'));
+    el.textContent='Нажмите и говорите · '+lines.join(' · ');
+  }
+  setTimeout(ttsReport,800);
+  if(typeof speechSynthesis!=='undefined'&&speechSynthesis.addEventListener){
+    speechSynthesis.addEventListener('voiceschanged',ttsReport);
+  }
+  /* если синтеза нет — хотя бы показываем текст озвучки крупно в строке «Команда:» */
+  if(typeof speak==='function'){
+    var orig=speak;
+    window.speak=function(text){
+      try{
+        if(typeof speechSynthesis==='undefined'){
+          var vc=document.getElementById('voiceCmd');
+          if(vc)vc.textContent='🔊 '+String(text||'');
+          return;
+        }
+      }catch(e){}
+      return orig.apply(this,arguments);
+    };
+  }
+})();
+</script>
 
 </body>
 </html>
