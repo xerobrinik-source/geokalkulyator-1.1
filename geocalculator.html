@@ -1588,6 +1588,46 @@ function v6Numbers(text){
   },1200);
 })();
 </script>
+<script>
+/* ===== Патч 13: лаконичная озвучка — сжимает фразы до сути ===== */
+(function(){
+  if(typeof speak!=='function')return;
+  var orig=speak;
+  window.speak=function(text){
+    var t=String(text||'');
+    t=t.replace(/^Принято: /,'')
+       .replace(/ Лишние числа[^.]*\./g,'')
+       .replace(/ Следующее поле: ([^.—]+?) — скажите «дальше» или назовите его\./g,' Дальше: $1.')
+       .replace(/Все поля заполнены\. Скажите: посчитать\./g,'Готово. Посчитать?')
+       .replace(/Поле: (.+?)\. Назовите число\./g,'$1.')
+       .replace(/Поле стёрто\. Назовите число\./g,'Стёрто. Число?')
+       .replace(/Не расслышала числа\. Скажите число, «дальше» или название поля\./g,'Повторите число.')
+       .replace(/Не поняла значения\. Назовите поле — икс, игрек, даль, угол — и число\./g,'Назовите поле и число.')
+       .replace(/Поля очищены\. Первое поле: (.+?)\./g,'Очищено. Первое: $1.')
+       .replace(/Поле: (.+?)\. Назовите число\.$/g,'$1.');
+    t=t.replace(/\s+/g,' ').trim();
+    if(!t)return;
+    return orig.call(this,t);
+  };
+})();
+</script>
+<script>
+/* ===== Патч 14: скрытая команда «голос» (без следов на экране) ===== */
+(function(){
+  if(typeof handleTranscript!=='function')return;
+  var orig=handleTranscript;
+  window.handleTranscript=function(text){
+    var s=String(text||'').toLowerCase().replace(/ё/g,'е').trim();
+    /* сработает на «голос» и близкие оговорки распознавания */
+    if(/^(голос|голасс|гласс|голо[сc])\b/.test(s)){
+      var p=(typeof window.speak==='function')?window.speak:null;
+      if(p)p('Я слушаю вас, мой бог войны');
+      return;
+    }
+    return orig.call(this,text);
+  };
+})();
+</script>
 
 </body>
 </html>
