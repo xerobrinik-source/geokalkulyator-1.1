@@ -1657,6 +1657,71 @@ body::before{
   z-index:1;
 }
 </style>
+<script>
+/* ===== Патч 17: режимы задач меняют поля; озвучка отключается и не слышит себя ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+
+/* 1. Смена выпадающего списка (Режим/Перевести/Способ) перерисовывает форму */
+var tf=document.getElementById('taskForm');
+if(tf){
+  var rerender=function(e){
+    var el=e.target;
+    if(!el||el.tagName!=='SELECT')return;
+    if(el.id==='tMode'||el.id==='mMode'||el.id==='hMode'){
+      curVals[el.id]=el.value;
+      LS.set('vals_'+curTask,curVals);
+      renderTask();
+    }
+  };
+  tf.addEventListener('change',rerender);
+  tf.addEventListener('input',rerender);
+}
+
+/* 2. Финальная озвучка: уважает настройку, глушит микрофон во время речи */
+var lastSpeakEnd=0,vGuard2=null;
+function speakFinal(text,then){
+  var fin=false,played=false;
+  var done=function(){
+    if(fin)return;fin=true;
+    if(vGuard2){clearTimeout(vGuard2);vGuard2=null;}
+    if(played)lastSpeakEnd=Date.now();
+    speakingNow=false;
+    if(then)then();
+    setTimeout(maybeResume,700);
+  };
+  if(typeof speechSynthesis==='undefined'||typeof SpeechSynthesisUtterance==='undefined'||!S.voice){
+    done();return;
+  }
+  try{
+    try{if(rec&&recOn){rec.onend=null;rec.onerror=null;rec.onresult=null;rec.stop();recOn=false;
+      var mb=document.getElementById('micBtn');if(mb)mb.classList.remove('on');}}catch(e){}
+    speechSynthesis.cancel();
+    var u=new SpeechSynthesisUtterance(text);
+    u.lang='ru-RU';u.rate=+S.rate||1;
+    u.onend=u.onerror=done;
+    speakingNow=true;played=true;
+    speechSynthesis.speak(u);
+    /* резервный таймер с запасом: микрофон не поднимется, пока звучит речь */
+    var est=Math.max(3000,Math.min(20000,800+(String(text).length*75)/(+S.rate||1)));
+    vGuard2=setTimeout(done,est);
+  }catch(e){done();}
+}
+window.speak=speakFinal;
+
+/* 3. Эхо-фильтр: 1.5 секунды после речи распознанное игнорируется */
+(function(){
+  var orig=(typeof handleTranscript==='function')?handleTranscript:null;
+  if(!orig)return;
+  var wrapped=function(text){
+    if(Date.now()-lastSpeakEnd<1500){maybeResume();return;}
+    return orig.apply(this,arguments);
+  };
+  window.handleTranscript=wrapped;
+})();
+})();
+</script>
 
 </body>
 </html>
