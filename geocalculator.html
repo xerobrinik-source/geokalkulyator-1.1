@@ -2537,6 +2537,310 @@ document.addEventListener('click',function(e){
 },true);
 })();
 </script>
+<script>
+/* ===== Патч 25: тренажёр — обратная задача строго в сокращённых координатах ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+
+/* подменяем кнопки новыми id — старые обработчики патчей 22–23 на них не сработают */
+var oldN=document.getElementById('trNew');
+if(oldN){var bn=document.createElement('button');bn.className='btn sec';bn.id='trNew25';bn.textContent='Новая задача';oldN.replaceWith(bn);}
+var oldC=document.getElementById('trCheck');
+if(oldC){var bc=document.createElement('button');bc.className='btn';bc.id='trCheck25';bc.textContent='Проверить';oldC.replaceWith(bc);}
+
+/* уточняем подписи режимов */
+var sel=document.getElementById('trMode');
+if(sel){
+  var keep=sel.value||'inv';
+  sel.innerHTML='<option value="inv">Обратная задача по двум пунктам: угол и дальность</option>'
+   +'<option value="d2m">Прямая: градусы → деления</option>'
+   +'<option value="m2d">Обратная: деления → градусы</option>'
+   +'<option value="mil2">Формула тысячной: угол или дальность</option>';
+  sel.value=(['inv','d2m','m2d','mil2'].indexOf(keep)>=0)?keep:'inv';
+}
+
+function rnd25(a,b){return a+Math.floor(Math.random()*(b-a+1));}
+function fmtMils25(m){m=((m%6000)+6000)%6000;return Math.floor(m/100)+'-'+String(m%100).padStart(2,'0');}
+function dels25(raw){
+  raw=String(raw||'').trim().replace(',','.');
+  var m=raw.match(/^(\d+)[-–](\d{1,3})$/);
+  if(m)return parseInt(m[1])*100+parseInt(m[2]);
+  if(/^\d+(\.\d+)?$/.test(raw))return parseFloat(raw);
+  return NaN;
+}
+function setLbl25(l1,l2){
+  var L=document.getElementById('trL1');if(L)L.textContent=l1;
+  var W=document.getElementById('trW2');
+  if(W){W.style.display=l2?'':'none';var LL=W.querySelector('label');if(LL)LL.textContent=l2||'';}
+}
+
+var trQ25=null;
+function trNew25(){
+  var q=document.getElementById('trQ'),o=document.getElementById('trOut');
+  var mode=sel?sel.value:'inv';
+  o.style.display='none';o.textContent='';
+  document.getElementById('trA1').value='';document.getElementById('trA2').value='';
+  if(mode==='inv'){
+    setLbl25('Дир. угол (например 21-03)','Дальность (м)');
+    var xA=rnd25(10000,89999),yA=rnd25(10000,89999);
+    var dx=rnd25(-9000,9000),dy=rnd25(-9000,9000);
+    if(Math.abs(dx)<400)dx=400*(dx<0?-1:1);
+    if(Math.abs(dy)<400)dy=400*(dy<0?-1:1);
+    var d=Math.hypot(dx,dy),a=Math.atan2(dy,dx)*R2D;if(a<0)a+=360;
+    trQ25={mode:'inv',xA:xA,yA:yA,xB:xA+dx,yB:yA+dy,d:Math.round(d),mils:Math.round(a/0.06)%6000};
+    q.innerHTML='Пункт A: X '+trQ25.xA+' · Y '+trQ25.yA+'<br>Пункт B: X '+trQ25.xB+' · Y '+trQ25.yB
+      +'<div class="hint">Координаты сокращённые. Найдите дирекционный угол (формат 21-03 или 2103) и дальность (м). Угол — в «Ответ 1», дальность — в «Ответ 2».</div>';
+  }else if(mode==='d2m'){
+    setLbl25('Деления (например 762 или 12-62)','');
+    var dd=rnd25(50,5950),deg=+(dd*0.06).toFixed(2);
+    trQ25={mode:'d2m',dels:dd,deg:deg};
+    q.innerHTML='Переведите в деления угломера: <b>'+deg+'°</b><div class="hint">Ответ числом (например 762) или в формате 12-62.</div>';
+  }else if(mode==='m2d'){
+    setLbl25('Градусы (например 45.7)','');
+    var dm=rnd25(50,5950);
+    trQ25={mode:'m2d',dels:dm};
+    q.innerHTML='Переведите в градусы: <b>'+fmtMils25(dm)+' дел.</b><div class="hint">Ответ в градусах, например 45.7.</div>';
+  }else{
+    setLbl25('Ответ','');
+    if(Math.random()<0.5){
+      var D=rnd25(300,5000),Sz=rnd25(2,30),ang=Math.round(Sz*1000/D);
+      trQ25={mode:'mil2',kind:'ang',ans:ang,D:D,S:Sz};
+      q.innerHTML='Дальность '+D+' м, размер предмета '+Sz+' м.<div class="hint">Угол на предмет? Можно «0-06» или числом: 6.</div>';
+    }else{
+      var a2=rnd25(5,600),Sz2=rnd25(2,30),D2=Math.round(Sz2*1000/a2);
+      trQ25={mode:'mil2',kind:'D',ans:D2,S:Sz2,ang:a2};
+      q.innerHTML='Размер предмета '+Sz2+' м, угол на него '+fmtMils25(a2)+' дел.<div class="hint">Дальность в метрах?</div>';
+    }
+  }
+}
+function trCheck25(){
+  var o=document.getElementById('trOut');o.style.display='block';
+  if(!trQ25){o.textContent='Сначала нажмите «Новая задача».';return;}
+  var raw1=document.getElementById('trA1').value,v2=num(document.getElementById('trA2').value);
+  if(trQ25.mode==='inv'){
+    var uDeg=parseAngle(raw1),uM=isFinite(uDeg)?Math.round(uDeg/0.06)%6000:NaN;
+    if(isNaN(uM)||isNaN(v2)){o.textContent='Введите оба ответа: угол (например 21-03) и дальность.';return;}
+    var okA=Math.abs(uM-trQ25.mils)<=3,okD=Math.abs(v2-trQ25.d)<=Math.max(5,trQ25.d*0.005);
+    o.textContent=(okA&&okD?'Верно! ':'Ошибка. ')
+      +'Разбор: dX = '+trQ25.xB+'−'+trQ25.xA+' = '+(trQ25.xB-trQ25.xA)
+      +'; dY = '+trQ25.yB+'−'+trQ25.yA+' = '+(trQ25.yB-trQ25.yA)
+      +'; угол = атан2(dY, dX) = '+fmtMils25(trQ25.mils)
+      +'; дальность = корень(dX²+dY²) = '+trQ25.d+' м.'
+      +(okA?'':' Ваш угол: '+fmtMils25(uM)+'.')+(okD?'':' Ваша дальность: '+v2+' м.');
+  }else if(trQ25.mode==='d2m'){
+    var uD=dels25(raw1);
+    if(isNaN(uD)){o.textContent='Введите ответ числом или в формате 12-62.';return;}
+    var ok1=Math.abs(uD-trQ25.dels)<=2;
+    o.textContent=(ok1?'Верно! ':'Ошибка. ')+'Разбор: деления = градусы ÷ 0,06 = '+trQ25.deg+' ÷ 0,06 = '+trQ25.dels+' ('+fmtMils25(trQ25.dels)+').'+(ok1?'':' Ваш ответ: '+uD+'.');
+  }else if(trQ25.mode==='m2d'){
+    var uG=/^\d+[-–]\d{1,3}$/.test(String(raw1).trim())?dels25(raw1)*0.06:num(raw1);
+    if(isNaN(uG)){o.textContent='Введите градусы числом.';return;}
+    var corr=trQ25.dels*0.06,ok2=Math.abs(uG-corr)<=0.05;
+    o.textContent=(ok2?'Верно! ':'Ошибка. ')+'Разбор: градусы = деления × 0,06 = '+trQ25.dels+' × 0,06 = '+(+corr.toFixed(2))+'°.'+(ok2?'':' Ваш ответ: '+uG+'°.');
+  }else{
+    if(trQ25.kind==='ang'){
+      var uDe=dels25(raw1);
+      if(isNaN(uDe)){o.textContent='Введите угол: числом или в формате 0-06.';return;}
+      var ok3=Math.abs(uDe-trQ25.ans)<=1;
+      o.textContent=(ok3?'Верно! ':'Ошибка. ')+'Разбор: У = В×1000÷Д = '+trQ25.S+'×1000÷'+trQ25.D+' = '+trQ25.ans+' ('+fmtMils25(trQ25.ans)+').'+(ok3?'':' Ваш ответ: '+uDe+'.');
+    }else{
+      var v1=num(raw1);
+      if(isNaN(v1)){o.textContent='Введите дальность числом.';return;}
+      var ok4=Math.abs(v1-trQ25.ans)<=Math.max(2,trQ25.ans*0.02);
+      o.textContent=(ok4?'Верно! ':'Ошибка. ')+'Разбор: Д = В×1000÷У = '+trQ25.S+'×1000÷'+trQ25.ang+' = '+trQ25.ans+' м.'+(ok4?'':' Ваш ответ: '+v1+' м.');
+    }
+  }
+}
+var bn25=document.getElementById('trNew25'),bc25=document.getElementById('trCheck25');
+if(bn25)bn25.addEventListener('click',trNew25);
+if(bc25)bc25.addEventListener('click',trCheck25);
+})();
+</script>
+<script>
+/* ===== Патч 26: сокращённые координаты 32209 54611 — верхняя строка, вставка в поля,
+импорт списком, кнопка у результата. Без тренажёра (он исправлен патчем 25) ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+
+/* ---------- 1. Верхняя строка: формат X 32209 · Y 54611 ---------- */
+function short5(v,isY){
+  var x=Math.floor(Math.abs(v));
+  if(isY){var z=Math.floor(x/1e6);if(z>=1&&z<=60)x-=z*1e6;}
+  var s=String(x%100000);while(s.length<5)s='0'+s;return s;
+}
+setInterval(function(){
+  var old=document.getElementById('shortBar');if(old)old.style.display='none';
+  var bar=document.getElementById('coordsBar');if(!bar)return;
+  var sc=document.getElementById('shortBar26');
+  if(!sc){sc=document.createElement('span');sc.id='shortBar26';sc.style.whiteSpace='nowrap';bar.appendChild(sc);}
+  sc.textContent=(myPos&&myPos.sk)?('сокр.: X '+short5(myPos.sk.X,false)+' · Y '+short5(myPos.sk.Y,true)):'';
+  /* обновляем и строку в карточке «Мои координаты» */
+  var sc2=document.getElementById('shortCoords');
+  if(sc2)sc2.textContent=(myPos&&myPos.sk)
+    ?('Сокращённые: X '+short5(myPos.sk.X,false)+' '+short5(myPos.sk.Y,true)+' · зона '+(Math.floor(myPos.sk.Y/1e6)||'—'))
+    :'';
+},900);
+
+/* ---------- 2. Парсер координат: полные, сокращённые, сгруппированные ---------- */
+function collapseGroups(s){
+  return String(s||'').replace(/(^|\D)(\d{1,3}( \d{3})+)(?=\D|$)/g,function(_,p,g){return p+g.replace(/ /g,'');});
+}
+function digitLen(t){return String(t).replace(/[-+.,]/g,'').replace(/^0+(?=\d)/,'').length;}
+function expandShort(x,y){
+  if(!myPos||!myPos.sk)return null;
+  return{X:myPos.sk.X-(myPos.sk.X%100000)+x,Y:myPos.sk.Y-(myPos.sk.Y%100000)+y};
+}
+function classifyPair(xs,ys){
+  var a=+xs.replace(',','.'),b=+ys.replace(',','.');
+  var da=digitLen(xs),db=digitLen(ys);
+  if(da>=6&&db>=6)return{type:'full',x:a,y:b};
+  if(da<=5&&db<=5){
+    var e=expandShort(a,b);
+    if(!e)return{err:'Сокращённые координаты разворачиваются по вашей позиции. Сначала нажмите 📍 и определите «Мои координаты».'};
+    return{type:'short',x:e.X,y:e.Y,shortX:a,shortY:b};
+  }
+  return{err:'Не смешивайте форматы: либо X=5232209 и Y=6654611, либо 32209 54611.'};
+}
+function parsePair(s){
+  s=collapseGroups(s);
+  var m=s.match(/X\s*[=:]\s*([-+]?\d{3,9}(?:[.,]\d+)?)\s*[,;\s]+Y\s*[=:]\s*([-+]?\d{3,9}(?:[.,]\d+)?)/i);
+  if(m)return classifyPair(m[1],m[2]);
+  var nums=s.match(/[-+]?\d+(?:[.,]\d+)?/g)||[];
+  if(nums.length<2)return{err:'Нужны два числа: сначала X, затем Y.'};
+  return classifyPair(nums[nums.length-2],nums[nums.length-1]);
+}
+function setPtFromXY26(pt,x,y){
+  var xi=pt.querySelector('input[id$="X"]'),yi=pt.querySelector('input[id$="Y"]');
+  if(xi){xi.value=String(x);xi.dispatchEvent(new Event('input',{bubbles:true}));}
+  if(yi){yi.value=String(y);yi.dispatchEvent(new Event('input',{bubbles:true}));}
+}
+function openCoordSheet26(cb){
+  var h='<h3>Вставить координаты</h3>'
+   +'<div class="hint">Полные: «5232209 6654611» или «X=5232209, Y=6654611». Сокращённые: «32209 54611» — развернутся по вашей текущей позиции (в пределах той же сотни километров).</div>'
+   +'<div class="f"><textarea id="cpTxt26" rows="3" class="bigta"></textarea></div>'
+   +'<div id="cpPrev26" class="hint"></div>'
+   +'<button class="btn" id="cpOk26">Вставить</button><button class="btn sec" id="cpCancel26">Отмена</button>';
+  var ov=document.getElementById('picker');
+  document.getElementById('pickerBody').innerHTML=h;ov.classList.remove('hidden');
+  var t=document.getElementById('cpTxt26'),p=document.getElementById('cpPrev26');
+  function upd(){
+    if(!t.value.trim()){p.textContent='';return;}
+    var r=parsePair(t.value);
+    p.textContent=r.err?('⚠ '+r.err):(r.type==='short'?('Сокращённые '+r.shortX+' '+r.shortY+' → полные: X='+r.x+', Y='+r.y):('Полные: X='+r.x+', Y='+r.y));
+  }
+  t.addEventListener('input',upd);
+  try{if(navigator.clipboard&&navigator.clipboard.readText)navigator.clipboard.readText().then(function(v){if(v&&/\d/.test(v)){t.value=v;upd();}}).catch(function(){});}catch(e){}
+  document.getElementById('cpOk26').onclick=function(){
+    var r=parsePair(t.value);
+    if(r.err){t.focus();return;}
+    cb(r.x,r.y);closeSheet();
+  };
+  document.getElementById('cpCancel26').onclick=closeSheet;
+  setTimeout(function(){t.focus();},50);
+}
+/* пересобираем кнопки «Я» и «Вставить» с новым поведением */
+function addPtButtons26(){
+  document.querySelectorAll('#taskForm .pt').forEach(function(pt){
+    var oldBar=pt.querySelector('.ptacts');if(oldBar)oldBar.remove();
+    var title=pt.querySelector('.pttitle');if(!title)return;
+    var bar=document.createElement('div');bar.className='ptacts';
+    var bMe=document.createElement('button');bMe.className='btn mini sec';bMe.textContent='Я';
+    bMe.addEventListener('click',function(){
+      if(!myPos||!myPos.sk){if(typeof speak==='function')speak('Мои координаты не определены. Нажмите кнопку с геометкой.');return;}
+      setPtFromXY26(pt,Math.round(myPos.sk.X*10)/10,Math.round(myPos.sk.Y*10)/10);
+    });
+    var bP=document.createElement('button');bP.className='btn mini sec';bP.textContent='⌗ Вставить';
+    bP.addEventListener('click',function(){openCoordSheet26(function(x,y){setPtFromXY26(pt,x,y);});});
+    bar.appendChild(bMe);bar.appendChild(bP);
+    title.after(bar);
+  });
+}
+var p26RT=window.renderTask;
+if(typeof p26RT==='function'){window.renderTask=function(){p26RT();setTimeout(addPtButtons26,0);};}
+setTimeout(addPtButtons26,300);
+
+/* ---------- 3. Импорт списком: понимает сокращённые и сгруппированные ---------- */
+function parseBmLine26(line,idx){
+  var s=collapseGroups(String(line||'').trim());if(!s)return{bad:'пустая строка'};
+  var toks=[],re=/[-+]?\d+(?:[.,]\d+)?/g,m;
+  while((m=re.exec(s))!==null){if(digitLen(m[0])>=2)toks.push(m[0]);}
+  if(toks.length<2)return{bad:'нет двух чисел с двумя и более цифрами'};
+  var hTok=null;
+  if(toks.length>=3){hTok=toks[toks.length-1];toks=toks.slice(0,-1);}
+  var xs=toks[toks.length-2],ys=toks[toks.length-1],r=classifyPair(xs,ys);
+  if(r.err)return{bad:r.err};
+  var hv=hTok!=null?+hTok.replace(',','.'):NaN;
+  var cut=s;
+  toks.forEach(function(t){cut=cut.split(t).join(' ');});
+  if(hTok!=null)cut=cut.split(hTok).join(' ');
+  var name=cut.replace(/[,;=]+/g,' ').replace(/\s+/g,' ').trim()||('Пункт '+(idx+1));
+  return{name:name,x:r.x,y:r.y,h:isFinite(hv)?hv:null};
+}
+var ibOld=document.getElementById('bmImpBtn');
+if(ibOld){
+  var ib=ibOld.cloneNode(true);ibOld.parentNode.replaceChild(ib,ibOld);
+  ib.addEventListener('click',function(){
+    var hh='<h3>Импорт закладок списком</h3>'
+     +'<div class="hint">Каждый пункт с новой строки: «ОП-1 6012345 7412345», «КНП 32209 54611 68» (сокращённые развернутся по вашей позиции, третье число — высота) или «ОП-4 X 5 232 209, Y 6 654 611».</div>'
+     +'<div class="f"><textarea id="impTxt26" rows="8" class="bigta"></textarea></div>'
+     +'<div class="f"><label>Группа</label><input id="impGrp26" placeholder="Например: Разведка"></div>'
+     +'<button class="btn" id="impOk26">Импортировать</button><button class="btn sec" id="impCancel26">Отмена</button>';
+    var ov=document.getElementById('picker');
+    document.getElementById('pickerBody').innerHTML=hh;ov.classList.remove('hidden');
+    document.getElementById('impCancel26').onclick=closeSheet;
+    document.getElementById('impOk26').onclick=function(){
+      var lines=document.getElementById('impTxt26').value.split(/\n+/);
+      var grp=(document.getElementById('impGrp26').value.trim())||'Импорт';
+      var ok=0,badLines=[];
+      lines.forEach(function(l,i){
+        var p=parseBmLine26(l,i);
+        if(p&&!p.bad){bookmarks.push({id:Date.now()+i,name:p.name,group:grp,x:p.x,y:p.y,h:p.h});ok++;}
+        else if(l.trim())badLines.push((i+1)+': '+(p&&p.bad?p.bad:'не распознано'));
+      });
+      LS.set('bookmarks',bookmarks);closeSheet();renderBookmarks();fillPolarSelect();
+      if(typeof speak==='function')speak('Импортировано пунктов: '+ok+(badLines.length?', проблемных строк: '+badLines.length:''));
+      if(badLines.length){
+        document.getElementById('pickerBody').innerHTML='<h3>Импорт: не распознанные строки</h3>'
+          +badLines.map(function(t){return '<div class="hint">строка '+esc(t)+'</div>';}).join('')
+          +'<button class="btn sec" id="impCl26">Закрыть</button>';
+        ov.classList.remove('hidden');
+        document.getElementById('impCl26').onclick=closeSheet;
+      }
+    };
+  });
+}
+
+/* ---------- 4. Кнопка «Сокращённые» у результата: новый формат и поиск с пробелами ---------- */
+try{
+  var trRes26=document.getElementById('taskRes');
+  if(trRes26){
+    var obs26=new MutationObserver(function(){
+      setTimeout(function(){
+        var r=document.getElementById('taskRes');if(!r)return;
+        var bar=r.querySelector('.resbtns');
+        if(!bar||bar.dataset.p26)return;
+        bar.dataset.p26='1';
+        var oldB=null;bar.querySelectorAll('button').forEach(function(b){if(b.textContent.indexOf('Сокращ')>=0)oldB=b;});
+        if(!oldB)return;
+        var nb=document.createElement('button');nb.className='btn mini sec';nb.textContent='⌗ Сокращённые';
+        nb.addEventListener('click',function(){
+          var txt=(r.innerText||'').replace(/[\s\u00A0]/g,'');
+          var nums=txt.match(/\d{6,7}/g)||[];
+          var out=nums.length>=2?('сокр.: X '+short5(+nums[0],false)+' · Y '+short5(+nums[1],true)):'В результате нет полных координат — сократить нечего.';
+          var sc=r.querySelector('.shortOut');
+          if(!sc){sc=document.createElement('div');sc.className='hint shortOut';r.appendChild(sc);}
+          sc.textContent=out;
+        });
+        oldB.replaceWith(nb);
+      },50);
+    });
+    obs26.observe(trRes26,{childList:true,subtree:true});
+  }
+}catch(e){}
+})();
+</script>
 
 </body>
 </html>
