@@ -1864,6 +1864,44 @@ setTimeout(function(){
 },1200);
 })();
 </script>
+<script>
+/* ===== Патч 20: озвучка только ответов и подсказок; подтверждения молча ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+var BASE=window.speak;
+if(typeof BASE!=='function')return;
+
+/* что не произносим никогда: подтверждения принятия чисел и стирания полей */
+var BLOCK=[
+  /^Принято/,          /* «Принято: …», «Принято. Следующее…» */
+  /^Поле стёрто/,
+  /^Лишние числа/
+];
+function allowed(t){
+  t=String(t||'').trim();
+  for(var i=0;i<BLOCK.length;i++)if(BLOCK[i].test(t))return false;
+  return true;
+}
+/* короткие формулировки для того, что звучит */
+function compress(t){
+  t=t.replace(/^Задача: ([^.]+)\. Говорите значения по порядку\.\s*/,'Задача: $1. ');
+  t=t.replace(/ Следующее поле: ([^.—]+?) — скажите «дальше» или назовите его\./g,' Дальше: $1.');
+  t=t.replace(/Все поля заполнены\. Скажите: посчитать\./g,'Готово. Посчитать?');
+  t=t.replace(/Все значения введены\. Скажите: посчитать\./g,'Готово. Посчитать?');
+  t=t.replace(/ Осталось полей: \d+\./g,'');
+  return t;
+}
+window.speak=function(text,then){
+  if(!allowed(text)){
+    /* молча: но микрофон сразу продолжает работу — без ожидания речи */
+    setTimeout(function(){try{if(then)then();maybeResume();}catch(e){maybeResume();}},300);
+    return;
+  }
+  return BASE.call(this,compress(String(text||'')),then);
+};
+})();
+</script>
 
 </body>
 </html>
