@@ -1639,6 +1639,24 @@ function v6Numbers(text){
   };
 })();
 </script>
+<style>
+/* ===== Патч 16: фоновое фото ===== */
+html, body{
+  background:url("background.jpg") center center / cover no-repeat fixed #223 !important;
+}
+/* лёгкая вуаль, чтобы фото не спорило с карточками */
+body::before{
+  content:"";
+  position:fixed; inset:0;
+  background:rgba(10,20,35,.35);
+  pointer-events:none;
+  z-index:0;
+}
+#app, main, section, .card, [class*="card"]{
+  position:relative;
+  z-index:1;
+}
+</style>
 
 </body>
 </html>
