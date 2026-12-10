@@ -1313,5 +1313,79 @@ if(hasDoc){
 </script>
 
 </script>
+  <script>
+/* ===== Патч 3: запись значений в поля (исправление патча 2) ===== */
+function v6Put(f,its){
+  if(!f||!its||!its.length)return{val:null,used:0};
+  var it=its[0];
+  if(f.t==='a'&&S.units==='mil'){
+    if(it.v==null)return{val:null,used:0};
+    var sgn=it.v<0?'-':'';
+    var n=Math.abs(it.v),nx=its[1],used=1,str=null;
+    if(Number.isInteger(n)&&n>=0&&n<=60){
+      if(nx&&nx.z!=null){
+        var frac='0'.repeat(Math.abs(nx.z));used=2;var j=2;
+        while(j<its.length&&its[j].v!=null&&Number.isInteger(its[j].v)&&its[j].v>=0&&its[j].v<100){frac+=(its[j].v<10?'0'+its[j].v:String(its[j].v));used++;j++;}
+        str=sgn+n+'.'+frac;
+      }else if(nx&&nx.v!=null&&Number.isInteger(nx.v)&&nx.v>=0&&nx.v<100){str=sgn+n+'.'+nx.v;used=2;}
+      else str=sgn+n+'.00';
+    }else str=sgn+String(n);
+    return{val:str,used:used};
+  }
+  if(it.v==null)return{val:null,used:0};
+  return{val:String(it.v),used:1};
+}
+function v6Fill(text,toks,items){
+  var s=String(text||'').toLowerCase().replace(/ё/g,'е');
+  var re=/([^а-яa-z]|^)(икс\w*|игрек\w*|игрик\w*|игерек\w*|игрэк\w*|дальност\w*|даль(?!ше)|дир\w*|угл\w*|размер\w*|предмет\w*|своя|отметк\w*|второй|другой|объект\w*)/g;
+  var marks=[],mm;
+  re.lastIndex=0;
+  while((mm=re.exec(s))!==null){
+    marks.push({i:mm.index+mm[1].length,w:mm[2],next:false});
+    re.lastIndex=mm.index+mm[1].length+mm[2].length;
+  }
+  var rn=/([^а-яa-z]|^)(дальше|следующее)(?=[^а-яa-z]|$)/g;
+  rn.lastIndex=0;
+  while((mm=rn.exec(s))!==null){
+    marks.push({i:mm.index+mm[1].length,w:mm[2],next:true});
+    rn.lastIndex=mm.index+mm[1].length+mm[2].length;
+  }
+  marks.sort(function(a,b){return a.i-b.i;});
+  var steps=[],simCur=Math.min(v6Cursor,fieldSeq.length-1),start=0;
+  marks.forEach(function(mk){
+    var seg=s.slice(start,mk.i);
+    if(seg.trim())steps.push({t:'p',fidx:simCur,text:seg});
+    if(mk.next){simCur=Math.min(fieldSeq.length-1,simCur+1);steps.push({t:'s',fidx:simCur});}
+    else{var fi=v6Resolve(mk.w,s.slice(mk.i));if(fi>=0){simCur=fi;steps.push({t:'s',fidx:fi});}}
+    start=mk.i+mk.w.length;
+  });
+  var tail=s.slice(start);
+  if(tail.trim())steps.push({t:'p',fidx:simCur,text:tail});
+  var res={},over={},unused=0,moved=false;
+  steps.forEach(function(st){
+    if(st.t==='s'){if(v6Cursor!==st.fidx)moved=true;v6Cursor=st.fidx;return;}
+    var f=fieldSeq[st.fidx];
+    if(!f)return;
+    var its=v6Numbers(st.text).filter(function(x){return x.v!=null||x.z!=null;});
+    if(!its.length)return;
+    v6Cursor=st.fidx;
+    var put=v6Put(f,its);
+    if(put.val==null)return;
+    var was=curVals[f.id]!=null&&String(curVals[f.id]).trim()!=='';
+    curVals[f.id]=put.val;               /* ← запись значения в поле */
+    res[f.id]=put.val;
+    if(was)over[f.id]=true;
+    unused+=Math.max(0,its.length-put.used);
+    moved=true;
+  });
+  if(Object.keys(res).length){
+    LS.set('vals_'+curTask,curVals);
+    renderTask();
+    fillInputs(curVals);
+  }
+  return{res:res,over:over,unused:unused,moved:moved};
+}
+</script>
+
 </body>
 </html>
