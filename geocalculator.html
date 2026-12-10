@@ -1341,6 +1341,31 @@ if(hasDoc){
   });
 }
 </script>
+<script>
+/* ===== Патч 5: защита от встроенного перебивателя значений ===== */
+(function(){
+  if(typeof handleTranscript!=='function')return;
+  var origHT=handleTranscript;
+  window.handleTranscript=function(text){
+    var r=origHT.apply(this,arguments);
+    var snap={vals:JSON.parse(JSON.stringify(curVals||{})),
+              echo:(document.getElementById('voiceCmd')||{}).textContent||''};
+    var heal=function(){
+      var vc=document.getElementById('voiceCmd');
+      var dirty=Object.keys(snap.vals).some(function(k){return curVals[k]!==snap.vals[k];});
+      if(dirty){
+        for(var k in snap.vals)curVals[k]=snap.vals[k];
+        LS.set('vals_'+curTask,curVals);
+        renderTask();fillInputs(curVals);
+      }
+      if(vc&&snap.echo&&vc.textContent!==snap.echo)vc.textContent=snap.echo;
+    };
+    setTimeout(heal,500);
+    setTimeout(heal,1200);
+    return r;
+  };
+})();
+</script>
 
 </body>
 </html>
