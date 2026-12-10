@@ -141,8 +141,8 @@ jobs:
           import android.os.Bundle
           import android.os.Handler
           import android.os.Looper
-import android.speech.tts.TextToSpeech
-import java.util.Locale
+          import android.speech.tts.TextToSpeech
+          import java.util.Locale
           import android.webkit.GeolocationPermissions
           import android.webkit.JavascriptInterface
           import android.webkit.PermissionRequest
