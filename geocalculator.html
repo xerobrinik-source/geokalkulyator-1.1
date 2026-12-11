@@ -2772,6 +2772,111 @@ try{
 }catch(e){}
 })();
 </script>
+<script>
+/* ===== Патч 30: тестовый ввод полностью отключён.
+Кнопки и панель удаляются со страницы, голосовая команда «тестовый ввод» не доходит
+до обработчика. Ничего в основном коде не меняется — ручное удаление не требуется ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+
+/* 1. Удаляем кнопки и всю панель тестового ввода из DOM */
+function removeTestUI(){
+  ['openTestVoice','openTestTasks','testPanel','testForm','testInput','testHelp',
+   'testResult','testSaveActions','closeTest'].forEach(function(id){
+    var el=document.getElementById(id);
+    if(el)el.remove();
+  });
+}
+removeTestUI();
+
+/* страховка: если какой-то скрипт вдруг пересоздаст эти элементы — удалим снова */
+var mo30=new MutationObserver(function(){removeTestUI();});
+mo30.observe(document.body,{childList:true,subtree:true});
+
+/* 2. Глушим голосовую команду «тестовый ввод»: фраза с корнем «тестов»
+не передаётся дальше в обработчик команд (оборачиваем существующий приёмник) */
+var prevEv30=window.__nsrEvent;
+window.__nsrEvent=function(data){
+  try{
+    if(data&&data.type==='result'&&/тестов/i.test(data.text||''))return;
+  }catch(e){}
+  if(prevEv30)prevEv30(data);
+};
+})();
+</script>
+<script>
+/* ===== Патч 31: разворот малых координат перед расчётом (исправленный перехват «OK — посчитать»),
+округление ответов до целых метров, работа с границей зоны ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+
+/* --- 1. Разворот малых координат ДО расчёта: перехватываем именно кнопку #calcBtn --- */
+var p31Hint='';
+function expandSmallCoords(){
+  if(!myPos||!myPos.sk)return;
+  var touched=false;
+  document.querySelectorAll('#taskForm .pt').forEach(function(pt){
+    ['X','Y'].forEach(function(ax){
+      var inp=pt.querySelector('input[id$="'+ax+'"]');
+      if(!inp)return;
+      var s=String(inp.value).trim().replace(',','.');
+      if(!s||!isFinite(+s))return;
+      var n=+s;
+      if(Math.abs(n)>=100000)return; /* значение уже полное — не трогаем */
+      /* перенос в зону вашей позиции: к сотне километров прибавляем малое значение */
+      var ref=ax==='X'?myPos.sk.X:myPos.sk.Y;
+      var full=ref-(ref%100000)+n;
+      inp.value=String(Math.round(full*10)/10);
+      inp.dispatchEvent(new Event('input',{bubbles:true}));
+      touched=true;
+    });
+  });
+  if(touched)p31Hint='Малые координаты развернуты по зоне '+myPos.sk.zone+' (ваша позиция). Значение, уходящее за границу сотни километров западнее, корректно уходит в соседнюю зону.';
+}
+document.addEventListener('click',function(e){
+  var b=e.target&&e.target.closest?e.target.closest('#calcBtn'):null;
+  if(b)expandSmallCoords();
+},true);
+
+/* --- 2. Округление ответов до целых метров в блоке результата --- */
+function fmtInt(x){
+  var neg=x<0;x=Math.abs(Math.round(x));
+  var s=isFinite(x)?x.toLocaleString('ru-RU'):String(x);
+  return (neg&&x!==0?'−':'')+s;
+}
+function roundMeters(root){
+  if(!root)return;
+  var w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,null),nodes=[],n;
+  while((n=w.nextNode()))nodes.push(n);
+  nodes.forEach(function(tn){
+    var v=tn.nodeValue;
+    if(!v||v.indexOf(',')<0)return;
+    var nv=v.replace(/([−-]?\d[\d\u00A0 ]*,\d+)(?=\s*м)/g,function(m){
+      var neg=/^[−-]/.test(m);
+      var x=parseFloat(m.replace(/^[−-]/,'').replace(/[\u00A0 ]/g,'').replace(',','.'));
+      if(!isFinite(x))return m;
+      return (neg?'−':'')+fmtInt(x);
+    });
+    if(nv!==v)tn.nodeValue=nv;
+  });
+}
+var resEl=document.getElementById('taskRes');
+if(resEl){
+  var mo=new MutationObserver(function(){
+    roundMeters(resEl);
+    if(p31Hint&&!resEl.querySelector('.p31hint')){
+      var h=document.createElement('div');h.className='hint p31hint';h.textContent='ℹ '+p31Hint;
+      resEl.appendChild(h);
+    }
+    p31Hint='';
+  });
+  mo.observe(resEl,{childList:true,subtree:true,characterData:true});
+  roundMeters(resEl);
+}
+})();
+</script>
 
 </body>
 </html>
