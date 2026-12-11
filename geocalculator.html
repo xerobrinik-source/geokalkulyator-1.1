@@ -2593,6 +2593,185 @@ var hb=document.querySelector('header b');if(hb)hb.textContent='Геодезис
 })();
 })();
 </script>
-  
+  <script>
+/* ===== Патч 29: фон; голос — числа словами в цифры и «только ответы»;
+высота в верхней строке надёжно; координаты в задачах — без минуса, ответы целые ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+
+/* ---------- 1. Фон: принудительно возвращаем background.jpg во всех темах ---------- */
+(function(){
+  var st=document.createElement('style');st.id='p29bg';
+  st.textContent="html,body{background-image:url('background.jpg')!important;background-size:cover!important;background-position:center!important;background-attachment:fixed!important;}";
+  document.head.appendChild(st);
+})();
+
+/* ---------- 2. Голос: числительные словами → цифры ---------- */
+var W=[
+ ['ноль',0,'0'],['один',1,'1'],['одна',1,'1'],['одно',1,'1'],['два',2,'2'],['две',2,'2'],['три',3,'3'],
+ ['четыре',4,'4'],['пять',5,'5'],['шесть',6,'6'],['семь',7,'7'],['восемь',8,'8'],['девять',9,'9'],
+ ['десять',10,'10'],['одиннадцать',11,'11'],['двенадцать',12,'12'],['тринадцать',13,'13'],
+ ['четырнадцать',14,'14'],['пятнадцать',15,'15'],['шестнадцать',16,'16'],['семнадцать',17,'17'],
+ ['восемнадцать',18,'18'],['девятнадцать',19,'19'],
+ ['двадцать',20,'20'],['тридцать',30,'30'],['сорок',40,'40'],['пятьдесят',50,'50'],
+ ['шестьдесят',60,'60'],['семьдесят',70,'70'],['восемьдесят',80,'80'],['девяносто',90,'90'],
+ ['сто',100,'100'],['двести',200,'200'],['триста',300,'300'],['четыреста',400,'400'],
+ ['пятьсот',500,'500'],['шестьсот',600,'600'],['семьсот',700,'700'],['восемьсот',800,'800'],['девятьсот',900,'900']
+];
+var VAL={},DIG={};
+W.forEach(function(p){VAL[p[0]]=p[1];DIG[p[0]]=p[2];});
+VAL['нуль']=0;DIG['нуль']='0';
+var SC={'тысяча':1000,'тысячи':1000,'тысяч':1000,'тыщ':1000,
+ 'миллион':1000000,'миллиона':1000000,'миллионов':1000000,
+ 'миллиард':1000000000,'миллиарда':1000000000,'миллиардов':1000000000};
+var DEC={'целых':1,'целая':1,'целое':1,'запятая':1,'запятую':1,'точка':1};
+function normTok(t){return t.toLowerCase().replace(/[^а-яё]/g,'');}
+function runToNumber(run){
+  var total=0,current=0,frac='',fracMode=false;
+  for(var i=0;i<run.length;i++){
+    var t=run[i];
+    if(SC[t]!==undefined){total+=(current||1)*SC[t];current=0;continue;}
+    if(DEC[t]!==undefined){total+=current;current=0;fracMode=true;continue;}
+    if(t==='и')continue;
+    if(VAL[t]!==undefined){
+      if(fracMode)frac+=DIG[t];else current+=VAL[t];
+    }
+  }
+  total+=current;
+  var s=String(total);
+  if(frac)s=s+'.'+frac;
+  return s;
+}
+function convertSpokenNumbers(text){
+  var parts=String(text).split(/(\s+)/);
+  var out=[],run=[],runOrig=[];
+  function flush(){
+    if(!run.length)return;
+    var hasScale=false,hasDec=false;
+    run.forEach(function(t){if(SC[t]!==undefined)hasScale=true;if(DEC[t]!==undefined)hasDec=true;});
+    if(hasScale||hasDec)out.push(runToNumber(run));
+    else out.push(runOrig.join(' '));
+    run=[];runOrig=[];
+  }
+  for(var i=0;i<parts.length;i++){
+    var p=parts[i];
+    if(!p||/^\s+$/.test(p)){if(run.length)continue;out.push(p);continue;}
+    var n=normTok(p);
+    if(VAL[n]!==undefined||SC[n]!==undefined||DEC[n]!==undefined||n==='и'){run.push(n);runOrig.push(p);}
+    else{flush();out.push(p);}
+  }
+  flush();
+  return out.join('');
+}
+var oEv=window.__nsrEvent;
+window.__nsrEvent=function(data){
+  try{if(data&&data.type==='result'&&data.text)data={type:'result',text:convertSpokenNumbers(data.text)};}catch(e){}
+  if(oEv)oEv(data);
+};
+
+/* ---------- 3. Озвучивание только ответов ---------- */
+var onlyAns=LS.get('onlyAns',true);
+var lastSpeak=0;
+document.addEventListener('click',function(e){
+  var b=e.target&&e.target.closest?e.target.closest('button'):null;
+  if(!b)return;
+  if(/посчитать|проверить|повторить/i.test(b.textContent||''))lastSpeak=Date.now();
+},true);
+if(window.AndroidSpeech&&!window.AndroidSpeech.__p29){
+  var a=window.AndroidSpeech;
+  window.AndroidSpeech={
+    __p29:true,
+    start:function(c){a.start(c);},
+    stop:function(){a.stop();},
+    speakText:function(t,r){
+      if(onlyAns&&(Date.now()-lastSpeak>6000))return;
+      a.speakText(t,r);
+    }
+  };
+}
+(function(){
+  var sr=document.getElementById('setRed');
+  var card=sr&&sr.closest?sr.closest('.card'):null;
+  if(!card||document.getElementById('onlyAnsCb'))return;
+  var d=document.createElement('div');
+  d.style.display='flex';d.style.justifyContent='space-between';d.style.alignItems='center';
+  var lbl=document.createElement('label');lbl.textContent='Озвучивать только ответы';
+  var cb=document.createElement('input');cb.type='checkbox';cb.id='onlyAnsCb';cb.checked=!!onlyAns;
+  cb.addEventListener('change',function(){onlyAns=cb.checked;LS.set('onlyAns',onlyAns);});
+  d.appendChild(lbl);d.appendChild(cb);
+  card.appendChild(d);
+})();
+
+/* ---------- 4. Высота в верхней строке и в «Мои координаты» ---------- */
+if(S.altOff==null)S.altOff=0;
+(function(){
+  var h3=null;
+  document.querySelectorAll('.card h3').forEach(function(x){if(/Мои координаты/.test(x.textContent))h3=x;});
+  if(h3&&!document.getElementById('altCal')){
+    var card=h3.closest('.card');
+    var f=document.createElement('div');f.className='f';
+    f.innerHTML='<label>Отметка вашей точки по карте или реперу (м)</label>'
+      +'<input id="altCal" inputmode="decimal" placeholder="Например: 68">'
+      +'<div class="hint">Введите известную отметку один раз — приложение вычислит поправку геоида, и в верхней строке будет показываться Балтийская высота.</div>'
+      +'<div class="hint" id="altOffInfo"></div>';
+    card.appendChild(f);
+    var altIn=document.getElementById('altCal');
+    altIn.addEventListener('change',function(){
+      var v=num(altIn.value);
+      if(isFinite(v)&&myPos&&myPos.sk){S.altOff=Math.round((v-myPos.sk.h)*10)/10;saveS();}
+      else if(altIn.value.trim()===''){S.altOff=0;saveS();}
+      fixH();
+    });
+  }
+})();
+function fixH(){
+  if(!myPos||!myPos.sk)return;
+  var hB=myPos.sk.h+(S.altOff||0);
+  var hv;
+  try{hv=fmtM(Math.round(hB*10)/10);}catch(e){hv=String(Math.round(hB*10)/10).replace('.',',');}
+  var targets=[document.getElementById('coordsBar')];
+  document.querySelectorAll('.card h3').forEach(function(x){if(/Мои координаты/.test(x.textContent))targets.push(x.closest('.card'));});
+  targets.forEach(function(bar){
+    if(!bar)return;
+    var w=document.createTreeWalker(bar,NodeFilter.SHOW_TEXT,null),n;
+    while(n=w.nextNode()){
+      var v=n.nodeValue;
+      if(/h\s*[≈=]/.test(v))n.nodeValue=v.replace(/h\s*[≈=][^±]*?м/,'отм. ≈ '+hv+' м');
+      else if(/отм\. ≈/.test(v))n.nodeValue=v.replace(/отм\. ≈ [^±]*?м/,'отм. ≈ '+hv+' м');
+    }
+  });
+}
+setInterval(fixH,700);
+
+/* ---------- 5. Задачи: маленькие координаты разворачиваем, ответы округляем ---------- */
+document.addEventListener('click',function(e){
+  var b=e.target&&e.target.closest?e.target.closest('#taskForm button'):null;
+  if(!b)return;
+  if(!/посчитать/i.test(b.textContent||''))return;
+  if(!myPos||!myPos.sk)return;
+  document.querySelectorAll('#taskForm .pt').forEach(function(pt){
+    ['X','Y'].forEach(function(ax){
+      var inp=pt.querySelector('input[id$="'+ax+'"]');
+      if(!inp)return;
+      var v=String(inp.value).trim().replace(',','.');
+      if(!/^\d{1,5}(\.\d+)?$/.test(v))return;
+      var ref=ax==='X'?myPos.sk.X:myPos.sk.Y;
+      var full=ref-(ref%100000)+parseFloat(v);
+      inp.value=String(Math.round(full*10)/10);
+      inp.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+  });
+},true);
+try{
+  if(typeof window.fmtM==='function'&&!window.fmtM.__p29){
+    var oM=window.fmtM;
+    window.fmtM=function(n){return oM(Math.round(n));};
+    window.fmtM.__p29=true;
+  }
+}catch(e){}
+})();
+</script>
+
 </body>
 </html>
