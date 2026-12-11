@@ -3163,6 +3163,100 @@ function postFix36(){
 })();
 })();
 </script>
+<script>
+/* ===== Патч 37: сбой GPS («Timeout expired») больше не ломает расчёты.
+Позиция кэшируется и восстанавливается; если кэша нет — ручная привязка сетки ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+
+/* --- 1. Сохраняем позицию после каждого успешного определения --- */
+var origGeo=window.geoUpdate;
+if(typeof origGeo==='function'){
+  window.geoUpdate=function(cb){
+    origGeo(function(){
+      try{if(myPos)LS.set('lastPos',{sk:myPos.sk,wgs:myPos.wgs,acc:myPos.acc,ts:myPos.ts});}catch(e){}
+      if(cb)cb();
+    });
+  };
+}
+
+/* --- 2. Восстановление: кэш GPS → ручная привязка --- */
+function buildFromAnchor(){
+  var ex=document.getElementById('anchorX'),ey=document.getElementById('anchorY');
+  if(!ex||!ey)return false;
+  var ax=num(ex.value),ay=num(ey.value);
+  if(!isFinite(ax)||!isFinite(ay))return false;
+  if(Math.abs(ax)<100000||ay<1000000)return false;
+  myPos={sk:{X:ax,Y:ay,h:(S.altOff||0),zone:Math.floor(ay/1000000)||1},
+         wgs:{B:'—',L:'—',H:'—'},acc:0,ts:Date.now(),anchor:true};
+  myPosErr='GPS недоступен — используется привязка сетки, заданная вручную';
+  try{renderCoordsBar();renderCoordsCard();}catch(e){}
+  return true;
+}
+function restoreCached(){
+  if(myPos)return true;
+  var saved=LS.get('lastPos',null);
+  if(saved&&saved.sk){
+    myPos={sk:saved.sk,wgs:saved.wgs||{B:'—',L:'—',H:'—'},acc:saved.acc||0,ts:saved.ts||0,cached:true};
+    myPosErr='GPS недоступен — используется последняя сохранённая позиция';
+    try{renderCoordsBar();renderCoordsCard();}catch(e){}
+    return true;
+  }
+  var anch=LS.get('anchorPos',null);
+  if(anch){
+    var ex=document.getElementById('anchorX'),ey=document.getElementById('anchorY');
+    if(ex)ex.value=String(anch.X);
+    if(ey)ey.value=String(anch.Y);
+    return buildFromAnchor();
+  }
+  return false;
+}
+if(!restoreCached())setTimeout(restoreCached,16000);
+
+/* --- 3. Поля ручной привязки в «Мои координаты» --- */
+(function(){
+  var btn=document.getElementById('geoBtn');
+  var card=btn?btn.closest('.card'):null;
+  if(!card||document.getElementById('anchorX'))return;
+  var f=document.createElement('div');f.className='f';
+  f.innerHTML='<label>Привязка сетки (если GPS не ловит): полные X и Y вашей зоны</label>'
+    +'<div class="row"><input id="anchorX" inputmode="numeric" placeholder="X, напр. 5232209">'
+    +'<input id="anchorY" inputmode="numeric" placeholder="Y, напр. 6654611"></div>'
+    +'<div class="hint">Достаточно любых полных координат внутри вашей сотни километров — по ним разворачиваются сокращённые значения в задачах. Пример: сокращённые X 32209 Y 54611 — это полные X 5 232 209, Y 6 654 611.</div>';
+  card.appendChild(f);
+  ['anchorX','anchorY'].forEach(function(id){
+    document.getElementById(id).addEventListener('change',function(){
+      if(buildFromAnchor())LS.set('anchorPos',{X:num(document.getElementById('anchorX').value),Y:num(document.getElementById('anchorY').value)});
+    });
+  });
+})();
+
+/* --- 4. Как только показывается ошибка геолокации — пробуем восстановить позицию --- */
+var origRBar=window.renderCoordsBar;
+if(typeof origRBar==='function'){
+  window.renderCoordsBar=function(){
+    if(!myPos&&myPosErr)restoreCached();
+    return origRBar.apply(this,arguments);
+  };
+}
+})();
+</script>
+<script>
+/* ===== Патч 38: вкладка «Ещё» — крайней правой в нижнем меню (после «Справка») ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+function reorderNav(){
+  var nav=document.querySelector('nav');
+  if(!nav)return;
+  var more=nav.querySelector('button[data-tab="more"]');
+  if(more&&more!==nav.lastElementChild)nav.appendChild(more);
+}
+reorderNav();
+setTimeout(reorderNav,300);
+})();
+</script>
 
 </body>
 </html>
