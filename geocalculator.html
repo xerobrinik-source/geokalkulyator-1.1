@@ -2486,5 +2486,113 @@ document.getElementById('testForm').addEventListener('submit',event=>{
   runTestInput();
 });
 </script>
+<script>
+/* ===== Патч 28: балтийская высота в верхней строке; журнал тренировок;
+переименование в «Геодезист»; разработчики в «О приложении» ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+
+/* ---------- 1. Высота в верхней строке: Балтийская по калибровке ---------- */
+if(S.altOff==null)S.altOff=0;
+var cc=document.getElementById('coordsCard');
+if(cc&&!document.getElementById('altCal')){
+  var f=document.createElement('div');f.className='f';
+  f.innerHTML='<label>Отметка вашей точки по карте или реперу (м)</label>'
+    +'<input id="altCal" inputmode="decimal" placeholder="Например: 68">'
+    +'<div class="hint">Геодезическая высота GPS относится к эллипсоиду и отличается от Балтийской (как на картах) на поправку геоида. Введите известную отметку вашей точки — приложение вычислит поправку и дальше будет показывать Балтийскую высоту.</div>';
+  cc.appendChild(f);
+  var altIn=document.getElementById('altCal');
+  altIn.addEventListener('change',function(){
+    var v=num(altIn.value);
+    if(isFinite(v)&&myPos&&myPos.sk){S.altOff=Math.round((v-myPos.sk.h)*10)/10;saveS();}
+    else if(altIn.value.trim()===''){S.altOff=0;saveS();}
+  });
+}
+setInterval(function(){
+  var bar=document.getElementById('coordsBar');if(!bar)return;
+  var g=bar.querySelector('.grow')||bar;
+  if(myPos&&myPos.sk&&/h\s*[≈=]/.test(g.textContent)){
+    var hB=myPos.sk.h+S.altOff;
+    g.textContent=g.textContent.replace(/h\s*[≈=]\s*[−-]?[\d\s\u00A0.,]+\s*м?/,'отм. ≈ '+fmtM(+hB.toFixed(1))+' м');
+  }
+  var altIn=document.getElementById('altCal');
+  if(altIn&&!document.activeElement||altIn){/* подпись поправки в карточке */
+    var hp=document.getElementById('altOffInfo');
+    if(!hp){hp=document.createElement('div');hp.className='hint';hp.id='altOffInfo';altIn.closest('.f').appendChild(hp);}
+    hp.textContent=myPos?('Поправка высоты: '+(S.altOff>0?'+':'')+fmtM(S.altOff)+' м'):'Сначала определите координаты кнопкой 📍.';
+  }
+},900);
+
+/* ---------- 2. Журнал тренировок ---------- */
+let trainlog=LS.get('trainlog',[]);
+var MODES={inv:'Обратная по двум пунктам',fwd:'Прямая задача',d2m:'° → деления',m2d:'деления → °',mil2:'Формула тысячной'};
+function renderTrainLog(){
+  var el=document.getElementById('trLogList');if(!el)return;
+  if(!trainlog.length){el.innerHTML='<div class="hint">Пока пусто. Решайте задачи в тренажёре — каждый ответ запишется сюда.</div>';return;}
+  var okN=trainlog.filter(function(e){return e.ok;}).length;
+  var pct=trainlog.length?Math.round(okN*100/trainlog.length):0;
+  var h='<div class="hint"><b>Решено: '+trainlog.length+' · верно: '+okN+' ('+pct+'%)</b></div>';
+  trainlog.slice(0,60).forEach(function(e){
+    var d=new Date(e.ts),ds=('0'+d.getDate()).slice(-2)+'.'+('0'+(d.getMonth()+1)).slice(-2)+' '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
+    h+='<div class="jr"><div class="jhead"><div class="jpre">'+(e.ok?'✅':'❌')+' '+esc(MODES[e.mode]||e.mode)+' · '+ds+'</div>'
+      +'<button class="btn dgr" data-tl="del" data-id="'+e.id+'">✕</button></div>'
+      +'<div class="hint">'+esc(e.q)+'</div></div>';
+  });
+  el.innerHTML=h;
+  el.querySelectorAll('[data-tl]').forEach(function(b){b.onclick=function(){
+    trainlog=trainlog.filter(function(x){return x.id!==+b.dataset.id;});
+    LS.set('trainlog',trainlog);renderTrainLog();
+  };});
+}
+/* карточка журнала в «Справке», сразу после тренажёра */
+var refSec=document.getElementById('tab-ref');
+if(refSec&&!document.getElementById('trLogCard')){
+  var card=document.createElement('div');card.className='card';card.id='trLogCard';
+  card.innerHTML='<h3>🏋 Журнал тренировок</h3><div id="trLogList"></div>'
+    +'<button class="btn sec" id="trLogClear">Очистить журнал тренировок</button>';
+  refSec.appendChild(card);
+  card.querySelector('#trLogClear').onclick=function(){
+    trainlog=[];LS.set('trainlog',trainlog);renderTrainLog();
+  };
+  renderTrainLog();
+}
+/* ловим проверку в тренажёре: через 150 мс после клика читаем результат */
+document.addEventListener('click',function(e){
+  var b=e.target&&e.target.closest?e.target.closest('#trCheck27,#trCheck'):null;
+  if(!b)return;
+  setTimeout(function(){
+    try{
+      var out=document.getElementById('trOut'),q=document.getElementById('trQ'),sel=document.getElementById('trMode');
+      if(!out||out.style.display==='none')return;
+      var t=out.textContent||'';
+      var ok=/^Верно/.test(t);
+      var qq=q?(q.textContent||'').slice(0,120):'';
+      trainlog.unshift({id:Date.now(),ts:Date.now(),mode:sel?sel.value:'?',q:qq,ok:ok});
+      if(trainlog.length>200)trainlog.length=200;
+      LS.set('trainlog',trainlog);renderTrainLog();
+    }catch(e){}
+  },150);
+},true);
+
+/* ---------- 3. Название внутри приложения: «Геодезист» ---------- */
+document.title='Геодезист';
+var hb=document.querySelector('header b');if(hb)hb.textContent='Геодезист';
+
+/* ---------- 5. Разработчики в «О приложении» ---------- */
+(function(){
+  var cards=document.querySelectorAll('.card h3');
+  for(var i=0;i<cards.length;i++){
+    if(/О приложении/.test(cards[i].textContent)){
+      var d=document.createElement('div');d.className='hint';
+      d.innerHTML='<b>Разработчики:</b> Короткевич С. Г., Симченко К. А.';
+      cards[i].parentElement.appendChild(d);
+      break;
+    }
+  }
+})();
+})();
+</script>
+  
 </body>
 </html>
