@@ -2877,6 +2877,104 @@ if(resEl){
 }
 })();
 </script>
+<script>
+/* ===== Патч 32: озвучка снова работает после голосовых команд;
+скрытая команда «голос» возвращена (вкладка Голос + микрофон) ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+
+/* --- 1. Озвучка: нейтрализуем строгий фильтр патча 29 ---
+   Перед каждой репликой «нажимаем» невидимую кнопку-триггер — фильтр патча 29
+   пропускает реплику. Лишние подтверждения и так гасит патч 20, поэтому
+   «только ответы» по-прежнему соблюдается, но без блокировки голосового сценария. */
+(function(){
+  if(window.__speakP32)return;window.__speakP32=true;
+  var orig=window.speak;
+  if(typeof orig!=='function')return;
+  var poke=document.createElement('button');
+  poke.textContent='посчитать';
+  poke.style.cssText='position:fixed;left:-9999px;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none';
+  document.body.appendChild(poke);
+  window.speak=function(text,then){
+    try{poke.dispatchEvent(new MouseEvent('click',{bubbles:true}));}catch(e){}
+    return orig.call(this,text,then);
+  };
+  /* выключатель «Озвучивать только ответы» больше не нужен — убираем из настроек */
+  var cb=document.getElementById('onlyAnsCb');
+  if(cb&&cb.closest&&cb.closest('div')){try{cb.closest('div').remove();}catch(e){}}
+})();
+
+/* --- 2. Скрытая команда «голос»: вкладка Голос + включение микрофона --- */
+(function(){
+  var origHT=window.handleTranscript;
+  if(typeof origHT!=='function')return;
+  window.handleTranscript=function(text){
+    try{
+      var s=String(text||'').toLowerCase().replace(/ё/g,'е').trim();
+      if(/^голос\b/.test(s)){
+        var vc=document.getElementById('voiceCmd');
+        if(vc)vc.textContent='микрофон включён';
+        if(typeof showTab==='function')showTab('voice');
+        voiceSession=true;
+        if(typeof startRec==='function')startRec();
+        speak('Голос включён. Говорите.');
+        return;
+      }
+    }catch(e){}
+    return origHT.call(this,text);
+  };
+})();
+})();
+</script>
+<script>
+/* ===== Патч 33: скрытая команда «голос» — пасхалка «Слушаю вас, мой бог войны».
+Перекрывает поведение патча 32 для этой команды ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+var prev=window.handleTranscript;
+if(typeof prev!=='function')return;
+window.handleTranscript=function(text){
+  try{
+    var s=String(text||'').toLowerCase().replace(/ё/g,'е').trim();
+    if(/^голос\b/.test(s)){
+      var vc=document.getElementById('voiceCmd');
+      if(vc)vc.textContent='голос';
+      if(typeof speak==='function')speak('Слушаю вас, мой бог войны');
+      return;
+    }
+  }catch(e){}
+  return prev.call(this,text);
+};
+})();
+</script>
+<script>
+/* ===== Патч 34: пасхалка «Слушаю вас, мой бог войны» — расширенное распознавание.
+Добавлены варианты, которые может выдать модель Vosk: голас, галос, голоса,
+голаса, а также сама фраза «мой бог войны» ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+var prev=window.handleTranscript;
+if(typeof prev!=='function')return;
+window.handleTranscript=function(text){
+  try{
+    var s=String(text||'').toLowerCase().replace(/ё/g,'е').trim().replace(/[^а-я ]/g,' ').replace(/\s+/g,' ');
+    /* пасхалка: близкие варианты слова «голос» и полная фраза */
+    if(/^(гол[оа]с[ау]?|галос[ау]?|голас|галас)$/.test(s)
+       || /бог.{0,3}войн/.test(s)
+       || /мой бог/.test(s)){
+      var vc=document.getElementById('voiceCmd');
+      if(vc)vc.textContent='голос';
+      if(typeof speak==='function')speak('Слушаю вас, мой бог войны');
+      return;
+    }
+  }catch(e){}
+  return prev.call(this,text);
+};
+})();
+</script>
 
 </body>
 </html>
