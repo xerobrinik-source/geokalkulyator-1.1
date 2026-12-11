@@ -3013,157 +3013,6 @@ var onlyAns=LS.get('onlyAns',true);
 })();
 </script>
 <script>
-/* ===== Патч 36: разворот малых координат на уровне расчёта (голос и кнопка);
-перенос в соседнюю зону; ответы — целыми метрами, в сокращённых координатах
-(полные — только в верхней строке); журнал тренировок — во вкладку «Журнал»;
-подсказка про Балтийскую отметку ===== */
-(function(){
-'use strict';
-if(typeof hasDoc==='undefined'||!hasDoc)return;
-
-/* ---------- 1. Разворот малых координат в curVals ---------- */
-function expandVals(){
-  if(!myPos||!myPos.sk)return;
-  var ch=false;
-  ['AX','AY','BX','BY'].forEach(function(k){
-    var v=curVals[k];if(v==null)return;
-    var s=String(v).trim().replace(',','.').replace(/[\u00A0\u202F ]+/g,'');
-    if(!/^[+-]?\d{1,5}(\.\d+)?$/.test(s))return;
-    var n=+s;if(Math.abs(n)>=100000)return;
-    var ref=/X$/.test(k)?myPos.sk.X:myPos.sk.Y;
-    curVals[k]=String(Math.round((ref-(ref%100000)+n)*10)/10);
-    var el=document.getElementById(k);
-    if(el){el.value=curVals[k];try{el.dispatchEvent(new Event('input',{bubbles:true}));}catch(e){}}
-    ch=true;
-  });
-  if(ch)LS.set('vals_'+curTask,curVals);
-}
-document.addEventListener('click',function(e){
-  var b=e.target&&e.target.closest?e.target.closest('#calcBtn'):null;
-  if(!b)return;
-  try{expandVals();}catch(e){}
-},true);
-var p36calc=window.calcTask;
-if(typeof p36calc==='function'){
-  window.calcTask=function(){
-    try{expandVals();}catch(e){}
-    p36calc.apply(this,arguments);
-    try{postFix36();}catch(e){}
-  };
-}
-
-/* ---------- 2. Пост-обработка результата ---------- */
-function pInt(s){return parseInt(String(s).replace(/[\u00A0\u202F ]+/g,''),10);}
-function groupFull(n){var neg=n<0;n=Math.abs(n);return (neg?'-':'')+String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g,'\u00A0');}
-function roundM36(t){
-  return t.replace(/([−-]?\d[\d\u00A0\u202F ]*),(\d+)\s*м/g,function(m,i,d){
-    return groupFull(Math.round(parseFloat(pInt(i)+'.'+d)))+' м';
-  });
-}
-function rebaseNeg(t){
-  if(!myPos||!myPos.sk)return t;
-  t=t.replace(/X[₂]\s*=\s*([−-]\d[\d\u00A0\u202F ]{0,9})\s*м/g,function(m,num){
-    var v=pInt(num);if(v>=0||v<=-1000000)return m;
-    return 'X₂ = '+groupFull(myPos.sk.X-(myPos.sk.X%100000)+v)+' м';
-  });
-  t=t.replace(/Y[₂]\s*=\s*([−-]\d[\d\u00A0\u202F ]{0,9})\s*м/g,function(m,num){
-    var v=pInt(num);if(v>=0||v<=-1000000)return m;
-    return 'Y₂ = '+groupFull(myPos.sk.Y-(myPos.sk.Y%100000)+v)+' м';
-  });
-  return t;
-}
-/* обратная проекция Гаусса — Крюгера: X,Y → широта/долгота */
-function gkInv(X,Yf){
-  var zone=Math.floor(Yf/1000000),yl=Yf-zone*1000000-500000;
-  var a=6378245,f=1/298.3,e2=f*(2-f),ep2=e2/(1-e2);
-  var e1=(1-Math.sqrt(1-e2))/(1+Math.sqrt(1-e2));
-  var mu=X/(a*(1-e2/4-3*e2*e2/64-5*e2*e2*e2/256));
-  var Bf=mu+(1.5*e1-27*e1*e1*e1/32)*Math.sin(2*mu)
-       +(21*e1*e1/16-55*Math.pow(e1,4)/32)*Math.sin(4*mu)
-       +(151*e1*e1*e1/96)*Math.sin(6*mu)
-       +(1097*Math.pow(e1,4)/512)*Math.sin(8*mu);
-  var sB=Math.sin(Bf),cB=Math.cos(Bf),tB=Math.tan(Bf);
-  var N=a/Math.sqrt(1-e2*sB*sB);
-  var T=tB*tB,C=ep2*cB*cB,D=yl/N;
-  var R=a*(1-e2)/Math.pow(1-e2*sB*sB,1.5);
-  var B=Bf-(N*tB/R)*(D*D/2-(5+3*T+10*C-4*C*C-9*ep2)*Math.pow(D,4)/24+(61+90*T+298*C+45*T*T-252*ep2-3*C*C)*Math.pow(D,6)/720);
-  var L=((zone*6-3)*D2R)+(D-(1+2*T+C)*D*D*D/6+(5-2*C+28*T-3*C*C+8*ep2+24*T*T)*Math.pow(D,5)/120)/cB;
-  return{B:B,L:L};
-}
-function transferZone(t){
-  var m=t.match(/X[₂]\s*=\s*(\d[\d\u00A0\u202F ]{5,10})\s*м[\s\S]*?Y[₂]\s*=\s*(\d[\d\u00A0\u202F ]{5,10})\s*м/);
-  if(!m)return t;
-  var x2=pInt(m[1]),y2=pInt(m[2]);
-  if(!(x2>100000)||!(y2>1000000))return t;
-  try{
-    if(!window.gkXY)return t;
-    var inv=gkInv(x2,y2),g=window.gkXY(inv.B,inv.L);
-    if(g&&g.zone&&g.zone!==Math.floor(y2/1000000)&&Math.abs(g.Y-y2)<1500000){
-      t=t.replace(m[1],groupFull(Math.round(g.X)));
-      t=t.replace(m[2],groupFull(Math.round(g.Y)));
-    }
-  }catch(e){}
-  return t;
-}
-function shortenXY(t){
-  var n=0,z=null;
-  t=t.replace(/([XY][₂₁]?\s*[=:]?\s*)(\d[\d\u00A0\u202F ]{4,11})/g,function(m,lab,num){
-    var clean=num.replace(/[\u00A0\u202F ]/g,'');
-    if(!/^\d{6,7}$/.test(clean))return m;
-    var v=parseInt(clean,10);if(v<100000)return m;
-    n++;if(!z)z=Math.floor(v/1000000);
-    return lab+String(v%100000);
-  });
-  if(n>0&&z)t+='\nЗона сетки: '+z+'. Полные координаты — в верхней строке.';
-  return t;
-}
-function postFix36(){
-  if(!curResult||!curResult.ok||!curResult.html)return;
-  var t=String(curResult.html);
-  t=rebaseNeg(t);t=roundM36(t);t=transferZone(t);t=shortenXY(t);
-  var v=String(curResult.voice||'');
-  v=roundM36(v);
-  v=v.replace(/\d[\d\u00A0\u202F ]{5,10}/g,function(num){
-    var clean=num.replace(/[\u00A0\u202F ]/g,'');
-    if(!/^\d{6,7}$/.test(clean))return num;
-    var val=parseInt(clean,10);if(val<1000000)return num;
-    return String(val%100000);
-  });
-  curResult.html=t;curResult.voice=v;
-  LS.set('res_'+curTask,{html:'<div class="res">'+esc(t)+'</div>',voice:v});
-  var tr=document.getElementById('taskRes');
-  if(tr)tr.innerHTML='<div class="res">'+esc(t)+'</div>';
-  if(journal&&journal[0]&&journal[0].text){journal[0].text=t;LS.set('journal',journal);try{renderJournal();}catch(e){}}
-}
-
-/* ---------- 3. Журнал тренировок — во вкладку «Журнал» ---------- */
-(function(){
-  var card=document.getElementById('trLogCard'),tab=document.getElementById('tab-journal');
-  if(card&&tab&&card.parentElement!==tab)tab.appendChild(card);
-})();
-
-/* ---------- 4. Высота: тап по строке координат открывает поле отметки ---------- */
-(function(){
-  var bar=document.getElementById('coordsBar');
-  if(bar&&!bar.dataset.p36){
-    bar.dataset.p36='1';
-    bar.addEventListener('click',function(e){
-      if(!e.target.closest||!e.target.closest('.grow'))return;
-      if(!/отм\./.test(bar.textContent||''))return;
-      try{showTab('more');}catch(x){}
-      var f=document.getElementById('altCal');
-      if(f){try{f.scrollIntoView({block:'center'});}catch(x){}}
-    });
-  }
-  setTimeout(function(){
-    var info=document.getElementById('altOffInfo');
-    if(info&&myPos&&myPos.sk&&!(S.altOff>0))
-      info.textContent='Сейчас показана высота от эллипсоида. Введите отметку вашей точки по карте — и «отм.» в верхней строке станет точной Балтийской.';
-  },1500);
-})();
-})();
-</script>
-<script>
 /* ===== Патч 37: сбой GPS («Timeout expired») больше не ломает расчёты.
 Позиция кэшируется и восстанавливается; если кэша нет — ручная привязка сетки ===== */
 (function(){
@@ -3255,6 +3104,171 @@ function reorderNav(){
 }
 reorderNav();
 setTimeout(reorderNav,300);
+})();
+</script>
+<script>
+/* ===== Патч 40: разворот малых координат — только внутри расчёта.
+Поля ввода не изменяются. Ответ: сокращённые координаты, полные в скобках.
+Перенос в соседнюю зону, округление до целых метров, журнал тренировок
+во вкладке «Журнал», тап по строке координат открывает поле отметки ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+var KEYS=['AX','AY','BX','BY'];
+
+function refPt(){
+  if(myPos&&myPos.sk)return{X:myPos.sk.X,Y:myPos.sk.Y};
+  var a=LS.get('anchorPos',null);
+  if(a&&isFinite(a.X)&&isFinite(a.Y))return a;
+  return null;
+}
+function parseNum(s){
+  var t=String(s).replace(/[\u00A0\u202F ]/g,'');
+  var neg=/^[−-]/.test(t);t=t.replace(/^[−-]/,'');
+  if(!/^\d+(?:[.,]\d+)?$/.test(t))return null;
+  var v=parseFloat(t.replace(',','.'));
+  return isNaN(v)?null:(neg?-v:v);
+}
+function group(v){
+  var neg=v<0;v=Math.abs(Math.round(v));
+  return (neg?'-':'')+String(v).replace(/\B(?=(\d{3})+(?!\d))/g,'\u00A0');
+}
+function blockFor(axis,r){var ref=axis==='X'?r.X:r.Y;return ref-(ref%100000);}
+function expandVal(k,r){
+  var v=curVals[k];if(v==null)return null;
+  var s=String(v).trim().replace(',','.').replace(/[\u00A0\u202F ]+/g,'');
+  if(!/^[+-]?\d{1,5}(\.\d+)?$/.test(s))return null;
+  var n=+s;if(Math.abs(n)>=100000)return null;
+  return String(Math.round(blockFor(/X$/.test(k)?'X':'Y',r)+n));
+}
+
+/* снимок полей и данных до нажатия — точка отсчёта для восстановления */
+var snap=null;
+function takeSnap(){
+  snap={t:Date.now(),vals:{},flds:{}};
+  KEYS.forEach(function(k){
+    snap.vals[k]=curVals[k];
+    var el=document.getElementById(k);snap.flds[k]=el?el.value:null;
+  });
+}
+document.addEventListener('pointerdown',takeSnap,true);
+document.addEventListener('keydown',takeSnap,true);
+
+/* обёртка расчёта */
+var pOrg=window.calcTask;
+if(typeof pOrg!=='function')return;
+window.calcTask=function(){
+  var fresh=snap&&(Date.now()-snap.t<4000)?snap:null;
+  var orig={},flds={},r=refPt(),expanded=false;
+  KEYS.forEach(function(k){
+    orig[k]=(fresh&&k in fresh.vals)?fresh.vals[k]:curVals[k];
+    var el=document.getElementById(k);
+    flds[k]=(fresh&&k in fresh.flds)?fresh.flds[k]:(el?el.value:null);
+  });
+  if(r){
+    try{
+      KEYS.forEach(function(k){
+        var e=expandVal(k,r);
+        if(e!=null){curVals[k]=e;expanded=true;}
+      });
+      if(expanded)LS.set('vals_'+curTask,curVals);
+    }catch(e){}
+  }
+  try{pOrg.apply(this,arguments);}finally{
+    try{
+      KEYS.forEach(function(k){
+        curVals[k]=orig[k];
+        if(flds[k]!=null){var el=document.getElementById(k);if(el)el.value=flds[k];}
+      });
+      LS.set('vals_'+curTask,curVals);
+    }catch(e){}
+  }
+  try{formatRes(orig,expanded,r);}catch(e){}
+};
+
+/* финальное оформление ответа */
+function formatRes(orig,expanded,r){
+  if(!curResult||!curResult.ok)return;
+  var t=String(curResult.html);
+  var v=String(curResult.voice||'');
+  /* округление метров до целых */
+  t=t.replace(/([−-]?[\d\u00A0\u202F ]+),(\d+)\s*м/g,function(m,i,d){
+    var x=parseNum(i+'.'+d);return x==null?m:group(x)+' м';
+  });
+  if(r){
+    /* отрицательный ответ — перенос в зону привязки */
+    t=t.replace(/(X[₂]?\s*=\s*)([−-][\d\u00A0\u202F]+)\s*м/g,function(m,lab,num){
+      var x=parseNum(num);if(x==null||x>=0)return m;
+      return lab+group(blockFor('X',r)+x)+' м';
+    });
+    t=t.replace(/(Y[₂]?\s*=\s*)([−-][\d\u00A0\u202F]+)\s*м/g,function(m,lab,num){
+      var y=parseNum(num);if(y==null||y>=0)return m;
+      return lab+group(blockFor('Y',r)+y)+' м';
+    });
+    /* сокращённые (полные) */
+    t=t.replace(/(^|\n)(X[₂]?\s*=\s*)([\d\u00A0\u202F]+)\s*м/g,function(m,pre,lab,num){
+      var x=parseNum(num);if(x==null)return m;
+      if(x<100000)x=blockFor('X',r)+x;
+      return pre+lab+group(x%100000)+' м ('+group(x)+')';
+    });
+    t=t.replace(/(^|\n)(Y[₂]?\s*=\s*)([\d\u00A0\u202F]+)\s*м/g,function(m,pre,lab,num){
+      var y=parseNum(num);if(y==null)return m;
+      if(y<100000)y=blockFor('Y',r)+y;
+      return pre+lab+group(y%100000)+' м ('+group(y)+')';
+    });
+    /* строка «из …» — ровно как ввёл пользователь */
+    if(expanded&&orig){
+      if(orig.AX!=null&&String(orig.AX).trim()!=='')
+        t=t.replace(/X₁\s*[\d\u00A0\u202F]+/,'X₁ '+esc(String(orig.AX).trim()));
+      if(orig.AY!=null&&String(orig.AY).trim()!=='')
+        t=t.replace(/Y₁\s*[\d\u00A0\u202F]+/,'Y₁ '+esc(String(orig.AY).trim()));
+    }
+    /* голос: только сокращённые */
+    v=v.replace(/\d[\d\u00A0\u202F]{5,11}/g,function(num){
+      var x=parseNum(num);if(x==null||x<100000)return num;
+      return String(x%100000);
+    });
+  }
+  curResult.html=t;curResult.voice=v;
+  var html='<div class="res">'+esc(t)+'</div>';
+  document.getElementById('taskRes').innerHTML=html;
+  LS.set('res_'+curTask,{html:html,voice:v});
+  if(journal&&journal[0]){
+    journal[0].text=t;
+    if(expanded&&orig)journal[0].vals=Object.assign({},journal[0].vals,orig);
+    LS.set('journal',journal);try{renderJournal();}catch(e){}
+  }
+}
+
+/* подсказка «Малые координаты развернуты…» не показывается */
+var resEl=document.getElementById('taskRes');
+if(resEl){
+  new MutationObserver(function(){
+    var h=resEl.querySelector('.p31hint');
+    if(h)h.remove();
+  }).observe(resEl,{childList:true,subtree:true});
+}
+
+/* журнал тренировок — во вкладку «Журнал», под журнал расчётов */
+(function(){
+  var card=document.getElementById('trLogCard'),tab=document.getElementById('tab-journal');
+  if(card&&tab&&card.parentElement!==tab)tab.appendChild(card);
+})();
+
+/* тап по строке координат открывает поле отметки */
+(function(){
+  var bar=document.getElementById('coordsBar');
+  if(bar&&!bar.dataset.p40){
+    bar.dataset.p40='1';
+    bar.addEventListener('click',function(e){
+      if(!e.target.closest||!e.target.closest('.grow'))return;
+      if(!/отм\./.test(bar.textContent||''))return;
+      try{showTab('more');}catch(x){}
+      var f=document.getElementById('altCal');
+      if(f){try{f.scrollIntoView({block:'center'});}catch(x){}}
+    });
+  }
+})();
 })();
 </script>
 
