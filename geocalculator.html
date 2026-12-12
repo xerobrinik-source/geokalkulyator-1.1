@@ -3160,15 +3160,18 @@ window.openPicker=function(pref){
 })();
 </script>
 <script>
-/* ===== Патч 50а: расчёт и оформление ответов (замена 40, 41, 46).
-Разворот малых координат только внутри расчёта; ответ: сокращённые (полные),
-без минуса; озвучка сокращёнными; устойчивый запуск до 20 секунд ===== */
+/* ===== Патч 51 (финальный): замена патчей 40, 41, 44, 46–50.
+Расчёт: разворот малых координат внутри расчёта, ответ «сокращённые (полные)»
+без минуса, озвучка сокращёнными.
+Компас: неподвижная карточка + отдельная стрелка с наконечником,
+плавный рендер каждый кадр, один источник датчика ===== */
 (function(){
 'use strict';
 if(typeof hasDoc==='undefined'||!hasDoc)return;
-if(window.__p50)return;window.__p50=true;
+if(window.__p51)return;window.__p51=true;
 var KEYS=['AX','AY','BX','BY'];
 
+/* ---------- Расчёт и оформление ---------- */
 function refPt(){
   if(myPos&&myPos.sk)return{X:myPos.sk.X,Y:myPos.sk.Y};
   var a=LS.get('anchorPos',null);
@@ -3241,8 +3244,7 @@ function formatRes(orig,expanded,r){
 }
 function wrapCalc(){
   var pOrg=window.calcTask;
-  if(typeof pOrg!=='function'||pOrg.__p50)return false;
-  if(pOrg.__p46){pOrg=pOrg.__p46Org||null;if(!pOrg)return false;}
+  if(typeof pOrg!=='function'||pOrg.__p51)return false;
   var wrapped=function(){
     var fresh=snap&&(Date.now()-snap.t<4000)?snap:null;
     var orig={},flds={},r=refPt(),expanded=false;
@@ -3271,7 +3273,7 @@ function wrapCalc(){
     }
     try{formatRes(orig,expanded,r);}catch(e){}
   };
-  wrapped.__p50=true;wrapped.__p46Org=pOrg;window.calcTask=wrapped;return true;
+  wrapped.__p51=true;window.calcTask=wrapped;return true;
 }
 window.speakSolution=function(result){
   if(!result){speak('Ответа ещё нет');return;}
@@ -3296,18 +3298,35 @@ function boot(){
   if(++tries<40)setTimeout(boot,500);
 }
 boot();
-})();
-</script>
-<script>
-/* ===== Патч 50б: компас — один источник показаний (замена 49, 48, 47, 44).
-Главный источник сбоев: два одновременных слушателя датчика.
-Теперь слушаем только deviceorientationabsolute; если его нет — только deviceorientation.
-Плавный рендер каждый кадр, текст 10 раз в секунду ===== */
-(function(){
-'use strict';
-if(typeof hasDoc==='undefined'||!hasDoc)return;
-if(window.__cmp50)return;window.__cmp50=true;
 
+/* Привязка сетки (на случай пропажи GPS) */
+(function(){
+  var card=document.getElementById('coordsCard');
+  card=card?card.closest('.card'):null;
+  if(!card||document.getElementById('anchorSave'))return;
+  var wrap=document.createElement('div');
+  wrap.innerHTML='<div class="hint">Привязка сетки (если GPS не ловит): полные X и Y вашей зоны.</div>'
+    +'<div class="row"><div class="f"><input id="anchorX" inputmode="numeric" placeholder="X, напр. 5232209"></div>'
+    +'<div class="f"><input id="anchorY" inputmode="numeric" placeholder="Y, напр. 6654611"></div></div>'
+    +'<button class="btn sec" id="anchorSave">Сохранить привязку сетки</button>';
+  card.appendChild(wrap);
+  var ex=document.getElementById('anchorX'),ey=document.getElementById('anchorY');
+  var lp=LS.get('lastPos',null);
+  if(lp&&lp.sk&&ex.value===''&&ey.value===''){
+    ex.value=String(Math.round(lp.sk.X));ey.value=String(Math.round(lp.sk.Y));
+  }
+  document.getElementById('anchorSave').onclick=function(){
+    var x=num(ex.value),y=num(ey.value);
+    if(!isFinite(x)||!isFinite(y)||x<100000||x>9999999||y<1000000||y>9999999){
+      try{speak('Введите полные координаты привязки');}catch(e){}
+      return;
+    }
+    LS.set('anchorPos',{X:x,Y:y});
+    try{speak('Привязка сетки сохранена');}catch(e){}
+  };
+})();
+
+/* ---------- Компас ---------- */
 function ensureUI(){
   try{
     var hb=document.querySelector('.hbtns')||document.querySelector('header');
@@ -3322,12 +3341,19 @@ function ensureUI(){
       var sec=document.createElement('section');
       sec.id='tab-compass';sec.className='tab';
       sec.innerHTML='<div class="card center"><h3>🧭 Компас</h3>'
-        +'<div id="cmpDial" style="width:230px;height:230px;margin:12px auto;border:2px solid var(--line);border-radius:50%;position:relative">'
-        +'<span style="position:absolute;top:6px;left:50%;transform:translateX(-50%);color:var(--warn);font-weight:700">С</span>'
-        +'<span style="position:absolute;right:8px;top:50%;transform:translateY(-50%)">В</span>'
-        +'<span style="position:absolute;bottom:6px;left:50%;transform:translateX(-50%)">Ю</span>'
-        +'<span style="position:absolute;left:8px;top:50%;transform:translateY(-50%)">З</span>'
-        +'<div style="position:absolute;left:50%;top:12px;bottom:12px;width:2px;background:var(--warn);transform:translateX(-50%)"></div>'
+        +'<div style="position:relative;width:230px;height:230px;margin:20px auto 12px">'
+        +'<span style="position:absolute;top:-16px;left:50%;transform:translateX(-50%);font-size:12px;color:var(--acc)">▲ телефон</span>'
+        +'<div id="cmpDial" style="position:absolute;inset:0;border:2px solid var(--line);border-radius:50%">'
+        +'<span style="position:absolute;top:4px;left:50%;transform:translateX(-50%);color:var(--warn);font-weight:700">С</span>'
+        +'<span style="position:absolute;right:6px;top:50%;transform:translateY(-50%)">В</span>'
+        +'<span style="position:absolute;bottom:4px;left:50%;transform:translateX(-50%)">Ю</span>'
+        +'<span style="position:absolute;left:6px;top:50%;transform:translateY(-50%)">З</span>'
+        +'</div>'
+        +'<div id="cmpNeedle" style="position:absolute;left:50%;top:15px;height:200px;width:4px;margin-left:-2px">'
+        +'<span style="position:absolute;top:0;left:50%;transform:translateX(-50%);width:0;height:0;border-left:8px solid transparent;border-right:8px solid transparent;border-bottom:20px solid var(--warn)"></span>'
+        +'<span style="position:absolute;top:20px;left:0;width:4px;height:80px;background:var(--warn)"></span>'
+        +'<span style="position:absolute;top:100px;left:0;width:4px;height:100px;background:#9aa4b5"></span>'
+        +'</div>'
         +'</div>'
         +'<div id="cmpOut" class="res">Ждём данные датчика…</div>'
         +'<div class="hint" id="cmpTilt" hidden style="color:var(--warn)">Телефон наклонён — держите горизонтально</div>'
@@ -3339,6 +3365,9 @@ function ensureUI(){
         +'<button class="btn sec" id="cmpCalBtn">Зафиксировать поправку по ориентиру</button>'
         +'<button class="btn sec" id="cmpCalReset">Сбросить поправки</button>'
         +'<div class="hint" id="cmpCalInfo">Поправки не заданы</div>'
+        +'<div class="f" id="cmpManWrap" hidden><label>Датчика нет — задайте направление вручную (градусы)</label>'
+        +'<input id="cmpMan" type="range" min="0" max="359" value="0"></div>'
+        +'<div class="hint">Стрелка (красный наконечник) всегда указывает на север. Метка «▲ телефон» — куда направлен телефон. Дирекционный угол отличается от магнитного азимута на склонение и сближение — это правильно.</div>'
         +'</div>';
       main.appendChild(sec);
     }
@@ -3358,9 +3387,8 @@ ensureUI();setTimeout(ensureUI,300);setTimeout(ensureUI,1200);
 var declDeg=LS.get('cmpDecl',null),calDeg=LS.get('cmpCalOff',0);
 var oriSeen=false,manual=false;
 var target=null,shown=null,lastT=0,lastTxt=0;
-
-/* выбор единственного источника: абсолютный предпочтительнее */
 var useAbs=('ondeviceorientationabsolute' in window);
+
 function parseDeg(s){
   s=String(s||'').trim().replace('−','-').replace(',','.');
   if(s==='')return null;
@@ -3392,12 +3420,11 @@ function showConv(){
 }
 function calcDu(az){
   var c=convDeg();if(c==null)c=0;
-  var du=az+(declDeg||0)+(calDeg||0)+c;
-  return ((du%360)+360)%360;
+  return (((az+(declDeg||0)+(calDeg||0)+c)%360)+360)%360;
 }
 function paint(az){
-  var d=document.getElementById('cmpDial');
-  if(d)d.style.transform='rotate('+(-az)+'deg)';
+  var n=document.getElementById('cmpNeedle');
+  if(n)n.style.transform='rotate('+(-az)+'deg)';
   var now=Date.now();
   if(now-lastTxt<100)return;
   lastTxt=now;
@@ -3469,7 +3496,6 @@ function onOri(e){
   else az=(360-(e.alpha||0))%360;
   target=((az%360)+360)%360;
 }
-/* один слушатель: абсолютный, если поддерживается */
 if(useAbs)window.addEventListener('deviceorientationabsolute',onOri,true);
 else window.addEventListener('deviceorientation',onOri,true);
 setTimeout(function(){
