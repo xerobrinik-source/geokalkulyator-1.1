@@ -3160,22 +3160,18 @@ window.openPicker=function(pref){
 })();
 </script>
 <script>
-/* ===== Патч 51 (финальный): замена патчей 40, 41, 44, 46–50.
-Расчёт: разворот малых координат внутри расчёта, ответ «сокращённые (полные)»
-без минуса, озвучка сокращёнными.
-Компас: неподвижная карточка + отдельная стрелка с наконечником,
-плавный рендер каждый кадр, один источник датчика ===== */
+/* ===== Патч 54: оформление ответов (замена 52).
+Наблюдатель за всем документом + опрос-подстраховка: любой появившийся ответ
+приводится к виду «сокращённые (полные)», минус — переносом точки в зону привязки.
+Озвучка читает уже переоформленную строку ===== */
 (function(){
 'use strict';
 if(typeof hasDoc==='undefined'||!hasDoc)return;
-if(window.__p51)return;window.__p51=true;
-var KEYS=['AX','AY','BX','BY'];
+if(window.__p54)return;window.__p54=true;
 
-/* ---------- Расчёт и оформление ---------- */
 function refPt(){
-  if(myPos&&myPos.sk)return{X:myPos.sk.X,Y:myPos.sk.Y};
-  var a=LS.get('anchorPos',null);
-  if(a&&isFinite(a.X)&&isFinite(a.Y))return a;
+  if(typeof myPos!=='undefined'&&myPos&&myPos.sk)return{X:myPos.sk.X,Y:myPos.sk.Y};
+  try{var a=LS.get('anchorPos',null);if(a&&isFinite(a.X)&&isFinite(a.Y))return a;}catch(e){}
   return null;
 }
 function parseNum(s){
@@ -3189,144 +3185,100 @@ function group(v){
   var neg=v<0;v=Math.abs(Math.round(v));
   return (neg?'-':'')+String(v).replace(/\B(?=(\d{3})+(?!\d))/g,'\u00A0');
 }
-function blockFor(axis,r){var ref=axis==='X'?r.X:r.Y;return ref-(ref%100000);}
-function expandVal(k,r){
-  var v=curVals[k];if(v==null)return null;
-  var s=String(v).trim().replace(',','.').replace(/[\u00A0\u202F ]+/g,'');
-  if(!/^[+-]?\d{1,5}(\.\d+)?$/.test(s))return null;
-  var n=+s;if(Math.abs(n)>=100000)return null;
-  return String(Math.round(blockFor(/X$/.test(k)?'X':'Y',r)+n));
-}
-function formatRes(orig,expanded,r){
-  if(!curResult||!curResult.ok)return;
-  var t=String(curResult.html),v=String(curResult.voice||'');
-  t=t.replace(/([−-]?[\d\u00A0\u202F ]+),(\d+)\s*м/g,function(m,i,d){
-    var x=parseNum(i+'.'+d);return x==null?m:group(x)+' м';
+function blockFor(ax,r){var ref=ax==='X'?r.X:r.Y;return ref-(ref%100000);}
+function textPass(t){
+  var r=refPt();if(!r)return t;
+  t=t.replace(/([\d\u00A0\u202F-]+)\s*м\s*\([\d\u00A0\u202F-]+\)/g,'$1 м');
+  t=t.replace(/(X[₂2]?\s*=\s*)([−-][\d\u00A0\u202F ]+)\s*м/g,function(m,lab,num){
+    var x=parseNum(num);if(x==null||x>=0)return m;
+    return lab+group(blockFor('X',r)+x)+' м';
   });
-  if(r){
-    t=t.replace(/([\d\u00A0\u202F ]+)\s*м\s*\([\d\u00A0\u202F ]+\)/g,'$1 м');
-    t=t.replace(/(X[₂]?\s*=\s*)([−-][\d\u00A0\u202F ]+)\s*м/g,function(m,lab,num){
-      var x=parseNum(num);if(x==null||x>=0)return m;
-      return lab+group(blockFor('X',r)+x)+' м';
-    });
-    t=t.replace(/(Y[₂]?\s*=\s*)([−-][\d\u00A0\u202F ]+)\s*м/g,function(m,lab,num){
-      var y=parseNum(num);if(y==null||y>=0)return m;
-      return lab+group(blockFor('Y',r)+y)+' м';
-    });
-    t=t.replace(/(^|\n)(X[₂]?\s*=\s*)([\d\u00A0\u202F ]+)\s*м/g,function(m,pre,lab,num){
-      var x=parseNum(num);if(x==null)return m;
-      if(x<100000)x=blockFor('X',r)+x;
-      return pre+lab+group(x%100000)+' м ('+group(x)+')';
-    });
-    t=t.replace(/(^|\n)(Y[₂]?\s*=\s*)([\d\u00A0\u202F ]+)\s*м/g,function(m,pre,lab,num){
-      var y=parseNum(num);if(y==null)return m;
-      if(y<100000)y=blockFor('Y',r)+y;
-      return pre+lab+group(y%100000)+' м ('+group(y)+')';
-    });
-    if(expanded&&orig){
-      if(orig.AX!=null&&String(orig.AX).trim()!=='')t=t.replace(/X₁\s*[\d\u00A0\u202F ]+/,'X₁ '+esc(String(orig.AX).trim()));
-      if(orig.AY!=null&&String(orig.AY).trim()!=='')t=t.replace(/Y₁\s*[\d\u00A0\u202F ]+/,'Y₁ '+esc(String(orig.AY).trim()));
-    }
-    v=v.replace(/\d[\d\u00A0\u202F ]{5,11}/g,function(num){
-      var x=parseNum(num);if(x==null||x<100000)return num;
-      return String(x%100000);
-    });
-  }
-  curResult.html=t;curResult.voice=v;
-  var html='<div class="res">'+esc(t)+'</div>';
-  document.getElementById('taskRes').innerHTML=html;
-  LS.set('res_'+curTask,{html:html,voice:v});
-  if(journal&&journal[0]){
-    journal[0].text=t;
-    if(expanded&&orig)journal[0].vals=Object.assign({},journal[0].vals,orig);
-    LS.set('journal',journal);try{renderJournal();}catch(e){}
-  }
-}
-function wrapCalc(){
-  var pOrg=window.calcTask;
-  if(typeof pOrg!=='function'||pOrg.__p51)return false;
-  var wrapped=function(){
-    var fresh=snap&&(Date.now()-snap.t<4000)?snap:null;
-    var orig={},flds={},r=refPt(),expanded=false;
-    KEYS.forEach(function(k){
-      orig[k]=(fresh&&k in fresh.vals)?fresh.vals[k]:curVals[k];
-      var el=document.getElementById(k);
-      flds[k]=(fresh&&k in fresh.flds)?fresh.flds[k]:(el?el.value:null);
-    });
-    if(r){
-      try{
-        KEYS.forEach(function(k){
-          var e=expandVal(k,r);
-          if(e!=null){curVals[k]=e;expanded=true;}
-        });
-        if(expanded)LS.set('vals_'+curTask,curVals);
-      }catch(e){}
-    }
-    try{pOrg.apply(this,arguments);}finally{
-      try{
-        KEYS.forEach(function(k){
-          curVals[k]=orig[k];
-          if(flds[k]!=null){var el=document.getElementById(k);if(el)el.value=flds[k];}
-        });
-        LS.set('vals_'+curTask,curVals);
-      }catch(e){}
-    }
-    try{formatRes(orig,expanded,r);}catch(e){}
-  };
-  wrapped.__p51=true;window.calcTask=wrapped;return true;
-}
-window.speakSolution=function(result){
-  if(!result){speak('Ответа ещё нет');return;}
-  setTimeout(function(){
-    var v=(curResult&&curResult.voice)?curResult.voice:(result.voice||'');
-    if(v)speak('Решение готово. '+v);
-  },80);
-};
-var snap=null;
-function takeSnap(){
-  snap={t:Date.now(),vals:{},flds:{}};
-  KEYS.forEach(function(k){
-    snap.vals[k]=curVals[k];
-    var el=document.getElementById(k);snap.flds[k]=el?el.value:null;
+  t=t.replace(/(Y[₂2]?\s*=\s*)([−-][\d\u00A0\u202F ]+)\s*м/g,function(m,lab,num){
+    var y=parseNum(num);if(y==null||y>=0)return m;
+    return lab+group(blockFor('Y',r)+y)+' м';
   });
+  t=t.replace(/(^|\n)(X[₂2]?\s*=\s*)([\d\u00A0\u202F ]+)\s*м/g,function(m,pre,lab,num){
+    var x=parseNum(num);if(x==null)return m;
+    if(x<100000)x=blockFor('X',r)+x;
+    return pre+lab+group(x%100000)+' м ('+group(x)+')';
+  });
+  t=t.replace(/(^|\n)(Y[₂2]?\s*=\s*)([\d\u00A0\u202F ]+)\s*м/g,function(m,pre,lab,num){
+    var y=parseNum(num);if(y==null)return m;
+    if(y<100000)y=blockFor('Y',r)+y;
+    return pre+lab+group(y%100000)+' м ('+group(y)+')';
+  });
+  return t;
 }
-document.addEventListener('pointerdown',takeSnap,true);
-document.addEventListener('keydown',takeSnap,true);
-var tries=0;
-function boot(){
-  if(wrapCalc())return;
-  if(++tries<40)setTimeout(boot,500);
+function voicePass(v){
+  var r=refPt();if(!r)return v;
+  v=v.replace(/([ХхX][₂2]?\D{0,3})([−-]?[\d\u00A0\u202F ]{1,12})(?=\D|$)/g,function(m,lab,num){
+    var x=parseNum(num);if(x==null)return m;
+    if(x<0)x=blockFor('X',r)+x;
+    if(x>=100000)x=x%100000;
+    return lab+String(Math.round(x));
+  });
+  v=v.replace(/([УуY][₂2]?\D{0,3})([−-]?[\d\u00A0\u202F ]{1,12})(?=\D|$)/g,function(m,lab,num){
+    var y=parseNum(num);if(y==null)return m;
+    if(y<0)y=blockFor('Y',r)+y;
+    if(y>=100000)y=y%100000;
+    return lab+String(Math.round(y));
+  });
+  return v;
 }
-boot();
+var busy=false;
+function apply(){
+  if(busy)return;
+  try{
+    var el=document.getElementById('taskRes');if(!el)return;
+    var t=el.textContent||'';if(!t.trim())return;
+    var nt=textPass(t);
+    if(typeof curResult!=='undefined'&&curResult)curResult.voice=voicePass(String(curResult.voice||''));
+    if(nt!==t){
+      busy=true;
+      try{
+        var html='<div class="res">'+esc(nt)+'</div>';
+        el.innerHTML=html;
+        if(typeof curResult!=='undefined'&&curResult)curResult.html=nt;
+        if(typeof LS!=='undefined'&&typeof curTask!=='undefined'&&curTask)
+          LS.set('res_'+curTask,{html:html,voice:(typeof curResult!=='undefined'&&curResult)?curResult.voice:''});
+        if(typeof journal!=='undefined'&&journal&&journal[0]){
+          journal[0].text=nt;LS.set('journal',journal);
+          try{if(typeof renderJournal==='function')renderJournal();}catch(e){}
+        }
+      }finally{busy=false;}
+    }
+  }catch(e){}
+}
+/* наблюдатель за всем документом — переживает пересоздание блоков */
+try{
+  new MutationObserver(function(){setTimeout(apply,30);})
+    .observe(document.body,{childList:true,subtree:true,characterData:true});
+}catch(e){}
+/* опрос-подстраховка: раз в полсекунды */
+setInterval(apply,400);
 
-/* Привязка сетки (на случай пропажи GPS) */
-(function(){
-  var card=document.getElementById('coordsCard');
-  card=card?card.closest('.card'):null;
-  if(!card||document.getElementById('anchorSave'))return;
-  var wrap=document.createElement('div');
-  wrap.innerHTML='<div class="hint">Привязка сетки (если GPS не ловит): полные X и Y вашей зоны.</div>'
-    +'<div class="row"><div class="f"><input id="anchorX" inputmode="numeric" placeholder="X, напр. 5232209"></div>'
-    +'<div class="f"><input id="anchorY" inputmode="numeric" placeholder="Y, напр. 6654611"></div></div>'
-    +'<button class="btn sec" id="anchorSave">Сохранить привязку сетки</button>';
-  card.appendChild(wrap);
-  var ex=document.getElementById('anchorX'),ey=document.getElementById('anchorY');
-  var lp=LS.get('lastPos',null);
-  if(lp&&lp.sk&&ex.value===''&&ey.value===''){
-    ex.value=String(Math.round(lp.sk.X));ey.value=String(Math.round(lp.sk.Y));
-  }
-  document.getElementById('anchorSave').onclick=function(){
-    var x=num(ex.value),y=num(ey.value);
-    if(!isFinite(x)||!isFinite(y)||x<100000||x>9999999||y<1000000||y>9999999){
-      try{speak('Введите полные координаты привязки');}catch(e){}
-      return;
-    }
-    LS.set('anchorPos',{X:x,Y:y});
-    try{speak('Привязка сетки сохранена');}catch(e){}
+/* озвучка — с задержкой, чтобы прочитать уже переоформленный текст */
+if(typeof window.speakSolution==='function'){
+  var osS=window.speakSolution;
+  window.speakSolution=function(res){
+    if(!res){speak('Ответа ещё нет');return;}
+    setTimeout(function(){
+      var v=(typeof curResult!=='undefined'&&curResult&&curResult.voice)?curResult.voice:(res.voice||'');
+      if(v)speak('Решение готово. '+voicePass(v));
+    },150);
   };
+}
 })();
+</script>
+<script>
+/* ===== Патч 55: компас в стиле системного, но кольцо в делениях угломера.
+Замена патча 53. Диск, деления, буквы, стрелка — без изменений;
+числа по кольцу: 0-00, 5-00, … 55-00 ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+if(window.__cmp55)return;window.__cmp55=true;
 
-/* ---------- Компас ---------- */
 function ensureUI(){
   try{
     var hb=document.querySelector('.hbtns')||document.querySelector('header');
@@ -3340,19 +3292,13 @@ function ensureUI(){
     if(main&&!document.getElementById('tab-compass')){
       var sec=document.createElement('section');
       sec.id='tab-compass';sec.className='tab';
-      sec.innerHTML='<div class="card center"><h3>🧭 Компас</h3>'
-        +'<div style="position:relative;width:230px;height:230px;margin:20px auto 12px">'
-        +'<span style="position:absolute;top:-16px;left:50%;transform:translateX(-50%);font-size:12px;color:var(--acc)">▲ телефон</span>'
-        +'<div id="cmpDial" style="position:absolute;inset:0;border:2px solid var(--line);border-radius:50%">'
-        +'<span style="position:absolute;top:4px;left:50%;transform:translateX(-50%);color:var(--warn);font-weight:700">С</span>'
-        +'<span style="position:absolute;right:6px;top:50%;transform:translateY(-50%)">В</span>'
-        +'<span style="position:absolute;bottom:4px;left:50%;transform:translateX(-50%)">Ю</span>'
-        +'<span style="position:absolute;left:6px;top:50%;transform:translateY(-50%)">З</span>'
-        +'</div>'
-        +'<div id="cmpNeedle" style="position:absolute;left:50%;top:15px;height:200px;width:4px;margin-left:-2px">'
-        +'<span style="position:absolute;top:0;left:50%;transform:translateX(-50%);width:0;height:0;border-left:8px solid transparent;border-right:8px solid transparent;border-bottom:20px solid var(--warn)"></span>'
-        +'<span style="position:absolute;top:20px;left:0;width:4px;height:80px;background:var(--warn)"></span>'
-        +'<span style="position:absolute;top:100px;left:0;width:4px;height:100px;background:#9aa4b5"></span>'
+      sec.innerHTML='<div class="card center">'
+        +'<div id="cmpBig" style="font-size:46px;font-weight:700;line-height:1.15;letter-spacing:1px">—</div>'
+        +'<div id="cmpSub" style="font-size:13px;color:var(--mut);margin:2px 0 10px"></div>'
+        +'<div style="position:relative;width:280px;height:280px;margin:20px auto 10px">'
+        +'<div style="position:absolute;top:-14px;left:50%;transform:translateX(-50%);width:2px;height:13px;background:var(--tx)"></div>'
+        +'<div id="cmpDial" style="position:absolute;inset:0;border-radius:50%;border:1px solid var(--line);box-shadow:0 2px 12px rgba(0,0,0,.10);background:var(--card)">'
+        +'<div style="position:absolute;left:50%;top:50%;width:42px;height:42px;margin:-21px 0 0 -21px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#7b8698,#1c2333 72%)"></div>'
         +'</div>'
         +'</div>'
         +'<div id="cmpOut" class="res">Ждём данные датчика…</div>'
@@ -3367,18 +3313,37 @@ function ensureUI(){
         +'<div class="hint" id="cmpCalInfo">Поправки не заданы</div>'
         +'<div class="f" id="cmpManWrap" hidden><label>Датчика нет — задайте направление вручную (градусы)</label>'
         +'<input id="cmpMan" type="range" min="0" max="359" value="0"></div>'
-        +'<div class="hint">Стрелка (красный наконечник) всегда указывает на север. Метка «▲ телефон» — куда направлен телефон. Дирекционный угол отличается от магнитного азимута на склонение и сближение — это правильно.</div>'
         +'</div>';
       main.appendChild(sec);
     }
     var dial=document.getElementById('cmpDial');
-    if(dial&&!dial.dataset.ticks){
-      dial.dataset.ticks='1';
-      for(var i=0;i<36;i++){
+    if(dial&&!dial.dataset.built){
+      dial.dataset.built='1';
+      var R=140;
+      for(var i=0;i<72;i++){
+        var maj=(i%6===0);
         var t=document.createElement('div');
-        t.style.cssText='position:absolute;left:50%;top:0;width:1px;height:'+(i%9===0?'12px':'7px')+';background:var(--mut);transform-origin:50% 115px;transform:translateX(-50%) rotate('+(i*10)+'deg)';
+        t.style.cssText='position:absolute;left:50%;top:6px;width:'+(maj?'2px':'1px')+';height:'+(maj?'16px':'9px')+';background:var(--mut);opacity:'+(maj?'.9':'.55')+';transform-origin:50% '+(R-6)+'px;transform:translateX(-50%) rotate('+(i*5)+'deg)';
         dial.appendChild(t);
       }
+      /* числа по кольцу — в делениях угломера: каждые 30° = 5-00 */
+      for(var d=0;d<360;d+=30){
+        var a=d*Math.PI/180,rr=R-38;
+        var lb=document.createElement('div');
+        lb.textContent=milStr(d);
+        lb.style.cssText='position:absolute;left:50%;top:50%;width:52px;height:18px;margin:-9px 0 0 -26px;font-size:12px;color:var(--mut);line-height:18px;text-align:center;transform:translate('+Math.round(rr*Math.sin(a))+'px,'+Math.round(-rr*Math.cos(a))+'px)';
+        dial.appendChild(lb);
+      }
+      [['С',0,'#d32f2f'],['В',90,''],['Ю',180,''],['З',270,'']].forEach(function(p){
+        var a=p[1]*Math.PI/180,rr=R-78;
+        var lb=document.createElement('div');
+        lb.textContent=p[0];
+        lb.style.cssText='position:absolute;left:50%;top:50%;width:40px;height:30px;margin:-15px 0 0 -20px;font-size:26px;font-weight:600;color:'+(p[2]||'var(--tx)')+';line-height:30px;text-align:center;transform:translate('+Math.round(rr*Math.sin(a))+'px,'+Math.round(-rr*Math.cos(a))+'px)';
+        dial.appendChild(lb);
+      });
+      var nd=document.createElement('div');
+      nd.style.cssText='position:absolute;left:50%;top:50%;width:0;height:0;margin:0 0 0 -9px;border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:18px solid #d32f2f;transform:translate(0px,-'+(R-60)+'px)';
+      dial.appendChild(nd);
     }
   }catch(e){}
 }
@@ -3388,6 +3353,7 @@ var declDeg=LS.get('cmpDecl',null),calDeg=LS.get('cmpCalOff',0);
 var oriSeen=false,manual=false;
 var target=null,shown=null,lastT=0,lastTxt=0;
 var useAbs=('ondeviceorientationabsolute' in window);
+var DIRS=['С','СВ','В','ЮВ','Ю','ЮЗ','З','СЗ'];
 
 function parseDeg(s){
   s=String(s||'').trim().replace('−','-').replace(',','.');
@@ -3423,11 +3389,15 @@ function calcDu(az){
   return (((az+(declDeg||0)+(calDeg||0)+c)%360)+360)%360;
 }
 function paint(az){
-  var n=document.getElementById('cmpNeedle');
-  if(n)n.style.transform='rotate('+(-az)+'deg)';
+  var dl=document.getElementById('cmpDial');
+  if(dl)dl.style.transform='rotate('+(-az)+'deg)';
   var now=Date.now();
   if(now-lastTxt<100)return;
   lastTxt=now;
+  var big=document.getElementById('cmpBig');
+  if(big)big.textContent=DIRS[Math.round(az/45)%8]+' '+Math.round(az)+'°';
+  var sub=document.getElementById('cmpSub');
+  if(sub)sub.textContent=(myPos&&myPos.sk)?('СК-42: X '+group(Math.round(myPos.sk.X))+' · Y '+group(Math.round(myPos.sk.Y))):'';
   var du=calcDu(az),back=(du+180)%360;
   var o=document.getElementById('cmpOut');
   if(o)o.innerHTML='Магнитный азимут: <b>'+az.toFixed(0)+'°</b> ('+milStr(az)+')<br>'
