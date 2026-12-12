@@ -3160,14 +3160,14 @@ window.openPicker=function(pref){
 })();
 </script>
 <script>
-/* ===== Патч 54: оформление ответов (замена 52).
-Наблюдатель за всем документом + опрос-подстраховка: любой появившийся ответ
-приводится к виду «сокращённые (полные)», минус — переносом точки в зону привязки.
-Озвучка читает уже переоформленную строку ===== */
+/* ===== Патч 56: оформление ответов (замена 54).
+Только текстовый блок ответа (кнопки не трогаем), устойчивый повторный
+проход (скобки — истина), округление дробных до целых метров,
+полный вид от блока ввода, озвучка — сокращёнными ===== */
 (function(){
 'use strict';
 if(typeof hasDoc==='undefined'||!hasDoc)return;
-if(window.__p54)return;window.__p54=true;
+if(window.__p56)return;window.__p56=true;
 
 function refPt(){
   if(typeof myPos!=='undefined'&&myPos&&myPos.sk)return{X:myPos.sk.X,Y:myPos.sk.Y};
@@ -3186,59 +3186,66 @@ function group(v){
   return (neg?'-':'')+String(v).replace(/\B(?=(\d{3})+(?!\d))/g,'\u00A0');
 }
 function blockFor(ax,r){var ref=ax==='X'?r.X:r.Y;return ref-(ref%100000);}
-function textPass(t){
-  var r=refPt();if(!r)return t;
-  t=t.replace(/([\d\u00A0\u202F-]+)\s*м\s*\([\d\u00A0\u202F-]+\)/g,'$1 м');
-  t=t.replace(/(X[₂2]?\s*=\s*)([−-][\d\u00A0\u202F ]+)\s*м/g,function(m,lab,num){
-    var x=parseNum(num);if(x==null||x>=0)return m;
-    return lab+group(blockFor('X',r)+x)+' м';
-  });
-  t=t.replace(/(Y[₂2]?\s*=\s*)([−-][\d\u00A0\u202F ]+)\s*м/g,function(m,lab,num){
-    var y=parseNum(num);if(y==null||y>=0)return m;
-    return lab+group(blockFor('Y',r)+y)+' м';
-  });
-  t=t.replace(/(^|\n)(X[₂2]?\s*=\s*)([\d\u00A0\u202F ]+)\s*м/g,function(m,pre,lab,num){
-    var x=parseNum(num);if(x==null)return m;
-    if(x<100000)x=blockFor('X',r)+x;
-    return pre+lab+group(x%100000)+' м ('+group(x)+')';
-  });
-  t=t.replace(/(^|\n)(Y[₂2]?\s*=\s*)([\d\u00A0\u202F ]+)\s*м/g,function(m,pre,lab,num){
-    var y=parseNum(num);if(y==null)return m;
-    if(y<100000)y=blockFor('Y',r)+y;
-    return pre+lab+group(y%100000)+' м ('+group(y)+')';
-  });
-  return t;
+function red(v){return ((Math.round(v)%100000)+100000)%100000;}
+
+function fmtLine(axis,body){
+  var r=refPt();if(!r)return null;
+  var full=null;
+  var mParen=body.match(/^([−-]?[\d\u00A0\u202F ]+(?:[.,]\d+)?)\s*м\s*\(([\d\u00A0\u202F ]+)\)$/);
+  if(mParen){
+    var p=parseNum(mParen[2]);
+    if(p!=null&&Math.abs(p)>=1e6)full=Math.round(p); /* в скобках уже полный — он и истина */
+  }
+  if(full==null){
+    var v=parseNum(body);
+    if(v==null)return null;
+    if(Math.abs(v)>=1e6)full=Math.round(v);          /* приложение выдало полный вид */
+    else full=Math.round(blockFor(axis,r)+v);        /* сокращённое или минус → блок ввода */
+  }
+  if(full==null)return null;
+  return axis+'\u2082 = '+group(red(full))+' м ('+group(full)+')';
+}
+function fmtText(t){
+  return t.split('\n').map(function(line){
+    var m=line.match(/^([XY])[₂2]\s*=\s*(.+?)\s*$/);
+    if(!m)return line;
+    var out=fmtLine(m[1],m[2]);
+    return out==null?line:out;
+  }).join('\n');
 }
 function voicePass(v){
   var r=refPt();if(!r)return v;
-  v=v.replace(/([ХхX][₂2]?\D{0,3})([−-]?[\d\u00A0\u202F ]{1,12})(?=\D|$)/g,function(m,lab,num){
+  v=v.replace(/([ХхX][₂2]?\D{0,3})([−-]?[\d\u00A0\u202F ]+(?:[.,]\d+)?)/g,function(m,lab,num){
     var x=parseNum(num);if(x==null)return m;
-    if(x<0)x=blockFor('X',r)+x;
-    if(x>=100000)x=x%100000;
-    return lab+String(Math.round(x));
+    if(Math.abs(x)<1e6)x=Math.round(blockFor('X',r)+x);
+    return lab+String(Math.round(x)%100000);
   });
-  v=v.replace(/([УуY][₂2]?\D{0,3})([−-]?[\d\u00A0\u202F ]{1,12})(?=\D|$)/g,function(m,lab,num){
+  v=v.replace(/([УуY][₂2]?\D{0,3})([−-]?[\d\u00A0\u202F ]+(?:[.,]\d+)?)/g,function(m,lab,num){
     var y=parseNum(num);if(y==null)return m;
-    if(y<0)y=blockFor('Y',r)+y;
-    if(y>=100000)y=y%100000;
-    return lab+String(Math.round(y));
+    if(Math.abs(y)<1e6)y=Math.round(blockFor('Y',r)+y);
+    return lab+String(Math.round(y)%100000);
   });
   return v;
 }
-var busy=false;
+var busy=false,lastFmt='';
 function apply(){
   if(busy)return;
   try{
     var el=document.getElementById('taskRes');if(!el)return;
-    var t=el.textContent||'';if(!t.trim())return;
-    var nt=textPass(t);
-    if(typeof curResult!=='undefined'&&curResult)curResult.voice=voicePass(String(curResult.voice||''));
+    var res=el.querySelector('.res');if(!res)return;
+    var t=res.textContent||'';if(!t.trim())return;
+    if(t===lastFmt)return;
+    var nt=fmtText(t);
+    lastFmt=nt===t?t:nt;
     if(nt!==t){
       busy=true;
       try{
+        res.textContent=nt;
         var html='<div class="res">'+esc(nt)+'</div>';
-        el.innerHTML=html;
-        if(typeof curResult!=='undefined'&&curResult)curResult.html=nt;
+        if(typeof curResult!=='undefined'&&curResult){
+          curResult.voice=voicePass(String(curResult.voice||''));
+          curResult.html=html;
+        }
         if(typeof LS!=='undefined'&&typeof curTask!=='undefined'&&curTask)
           LS.set('res_'+curTask,{html:html,voice:(typeof curResult!=='undefined'&&curResult)?curResult.voice:''});
         if(typeof journal!=='undefined'&&journal&&journal[0]){
@@ -3249,35 +3256,37 @@ function apply(){
     }
   }catch(e){}
 }
-/* наблюдатель за всем документом — переживает пересоздание блоков */
 try{
   new MutationObserver(function(){setTimeout(apply,30);})
     .observe(document.body,{childList:true,subtree:true,characterData:true});
 }catch(e){}
-/* опрос-подстраховка: раз в полсекунды */
 setInterval(apply,400);
-
-/* озвучка — с задержкой, чтобы прочитать уже переоформленный текст */
-if(typeof window.speakSolution==='function'){
-  var osS=window.speakSolution;
-  window.speakSolution=function(res){
+if(typeof window.speakSolution==='function'&&!window.speakSolution.__p56){
+  var ns=function(res){
     if(!res){speak('Ответа ещё нет');return;}
     setTimeout(function(){
       var v=(typeof curResult!=='undefined'&&curResult&&curResult.voice)?curResult.voice:(res.voice||'');
       if(v)speak('Решение готово. '+voicePass(v));
     },150);
   };
+  ns.__p56=true;window.speakSolution=ns;
 }
 })();
 </script>
 <script>
-/* ===== Патч 55: компас в стиле системного, но кольцо в делениях угломера.
-Замена патча 53. Диск, деления, буквы, стрелка — без изменений;
-числа по кольцу: 0-00, 5-00, … 55-00 ===== */
+/* ===== Патч 57: компас (замена 55).
+Верхняя надпись курса убрана — по просьбе; строка координат и все подписи
+теперь самодостаточны; цикл анимации неубиваемый: перезапускается до
+отрисовки и защищён от ошибок — компас не может замереть ===== */
 (function(){
 'use strict';
 if(typeof hasDoc==='undefined'||!hasDoc)return;
-if(window.__cmp55)return;window.__cmp55=true;
+if(window.__cmp57)return;window.__cmp57=true;
+
+function grp(v){
+  var neg=v<0;v=Math.abs(Math.round(v));
+  return (neg?'−':'')+String(v).replace(/\B(?=(\d{3})+(?!\d))/g,'\u00A0');
+}
 
 function ensureUI(){
   try{
@@ -3293,7 +3302,6 @@ function ensureUI(){
       var sec=document.createElement('section');
       sec.id='tab-compass';sec.className='tab';
       sec.innerHTML='<div class="card center">'
-        +'<div id="cmpBig" style="font-size:46px;font-weight:700;line-height:1.15;letter-spacing:1px">—</div>'
         +'<div id="cmpSub" style="font-size:13px;color:var(--mut);margin:2px 0 10px"></div>'
         +'<div style="position:relative;width:280px;height:280px;margin:20px auto 10px">'
         +'<div style="position:absolute;top:-14px;left:50%;transform:translateX(-50%);width:2px;height:13px;background:var(--tx)"></div>'
@@ -3326,7 +3334,6 @@ function ensureUI(){
         t.style.cssText='position:absolute;left:50%;top:6px;width:'+(maj?'2px':'1px')+';height:'+(maj?'16px':'9px')+';background:var(--mut);opacity:'+(maj?'.9':'.55')+';transform-origin:50% '+(R-6)+'px;transform:translateX(-50%) rotate('+(i*5)+'deg)';
         dial.appendChild(t);
       }
-      /* числа по кольцу — в делениях угломера: каждые 30° = 5-00 */
       for(var d=0;d<360;d+=30){
         var a=d*Math.PI/180,rr=R-38;
         var lb=document.createElement('div');
@@ -3353,7 +3360,6 @@ var declDeg=LS.get('cmpDecl',null),calDeg=LS.get('cmpCalOff',0);
 var oriSeen=false,manual=false;
 var target=null,shown=null,lastT=0,lastTxt=0;
 var useAbs=('ondeviceorientationabsolute' in window);
-var DIRS=['С','СВ','В','ЮВ','Ю','ЮЗ','З','СЗ'];
 
 function parseDeg(s){
   s=String(s||'').trim().replace('−','-').replace(',','.');
@@ -3380,43 +3386,48 @@ function parseCorrAngle(s){
   return isNaN(v)?NaN:(neg?-v:v);
 }
 function showConv(){
-  var c=convDeg(),el=document.getElementById('cmpConv');
-  if(el)el.innerHTML='Сближение осей: '+(c==null?'— (нужны координаты)'
-    :((c>=0?'+':'−')+Math.abs(c).toFixed(1)+'° ('+milStr(Math.abs(c))+')'));
+  try{
+    var c=convDeg(),el=document.getElementById('cmpConv');
+    if(el)el.innerHTML='Сближение осей: '+(c==null?'— (нужны координаты)'
+      :((c>=0?'+':'−')+Math.abs(c).toFixed(1)+'° ('+milStr(Math.abs(c))+')'));
+  }catch(e){}
 }
 function calcDu(az){
   var c=convDeg();if(c==null)c=0;
   return (((az+(declDeg||0)+(calDeg||0)+c)%360)+360)%360;
 }
 function paint(az){
-  var dl=document.getElementById('cmpDial');
-  if(dl)dl.style.transform='rotate('+(-az)+'deg)';
-  var now=Date.now();
-  if(now-lastTxt<100)return;
-  lastTxt=now;
-  var big=document.getElementById('cmpBig');
-  if(big)big.textContent=DIRS[Math.round(az/45)%8]+' '+Math.round(az)+'°';
-  var sub=document.getElementById('cmpSub');
-  if(sub)sub.textContent=(myPos&&myPos.sk)?('СК-42: X '+group(Math.round(myPos.sk.X))+' · Y '+group(Math.round(myPos.sk.Y))):'';
-  var du=calcDu(az),back=(du+180)%360;
-  var o=document.getElementById('cmpOut');
-  if(o)o.innerHTML='Магнитный азимут: <b>'+az.toFixed(0)+'°</b> ('+milStr(az)+')<br>'
-    +'Дирекционный угол: <b>'+du.toFixed(0)+'°</b> ('+milStr(du)+')<br>'
-    +'Обратный ДУ: '+back.toFixed(0)+'° ('+milStr(back)+')';
-  showConv();
+  try{
+    var dl=document.getElementById('cmpDial');
+    if(dl)dl.style.transform='rotate('+(-az)+'deg)';
+    var now=Date.now();
+    if(now-lastTxt<100)return;
+    lastTxt=now;
+    var sub=document.getElementById('cmpSub');
+    if(sub)sub.textContent=(myPos&&myPos.sk)?('СК-42: X '+grp(myPos.sk.X)+' · Y '+grp(myPos.sk.Y)):'';
+    var du=calcDu(az),back=(du+180)%360;
+    var o=document.getElementById('cmpOut');
+    if(o)o.innerHTML='Магнитный азимут: <b>'+az.toFixed(0)+'°</b> ('+milStr(az)+')<br>'
+      +'Дирекционный угол: <b>'+du.toFixed(0)+'°</b> ('+milStr(du)+')<br>'
+      +'Обратный ДУ: '+back.toFixed(0)+'° ('+milStr(back)+')';
+    showConv();
+  }catch(e){}
 }
+/* неубиваемый цикл: сначала перезапуск, потом отрисовка в защите */
 function raf(ts){
-  var dt=lastT?Math.min((ts-lastT)/1000,0.2):0.05;lastT=ts;
-  if(target!=null&&!manual){
-    if(shown==null)shown=target;
-    else{
-      var dl=((target-shown+540)%360)-180;
-      var K=1-Math.exp(-dt/0.12);
-      shown=((shown+dl*K)%360+360)%360;
-    }
-    paint(shown);
-  }
   requestAnimationFrame(raf);
+  try{
+    var dt=lastT?Math.min((ts-lastT)/1000,0.2):0.05;lastT=ts;
+    if(target!=null&&!manual){
+      if(shown==null)shown=target;
+      else{
+        var dl=((target-shown+540)%360)-180;
+        var K=1-Math.exp(-dt/0.12);
+        shown=((shown+dl*K)%360+360)%360;
+      }
+      paint(shown);
+    }
+  }catch(e){}
 }
 requestAnimationFrame(raf);
 
@@ -3431,16 +3442,18 @@ if(declEl){
 }
 var calBtn=document.getElementById('cmpCalBtn');
 if(calBtn)calBtn.onclick=function(){
-  var t=parseCorrAngle(document.getElementById('cmpCalA').value);
-  if(isNaN(t)){try{speak('Введите дирекционный угол на ориентир');}catch(e){}return;}
-  if(target==null){try{speak('Датчик ещё не готов');}catch(e){}return;}
-  var base=target+(declDeg||0)+(convDeg()||0);
-  base=((base%360)+360)%360;
-  calDeg=((t-base+540)%360)-180;
-  LS.set('cmpCalOff',calDeg);
-  var info=document.getElementById('cmpCalInfo');
-  if(info)info.textContent='Поверка учтена: '+((calDeg>=0?'+':'')+calDeg.toFixed(1)+'° ('+milStr(Math.abs(calDeg))+')');
-  try{speak('Поправка зафиксирована');}catch(e){}
+  try{
+    var t=parseCorrAngle(document.getElementById('cmpCalA').value);
+    if(isNaN(t)){try{speak('Введите дирекционный угол на ориентир');}catch(e){}return;}
+    if(target==null){try{speak('Датчик ещё не готов');}catch(e){}return;}
+    var base=target+(declDeg||0)+(convDeg()||0);
+    base=((base%360)+360)%360;
+    calDeg=((t-base+540)%360)-180;
+    LS.set('cmpCalOff',calDeg);
+    var info=document.getElementById('cmpCalInfo');
+    if(info)info.textContent='Поверка учтена: '+((calDeg>=0?'+':'')+calDeg.toFixed(1)+'° ('+milStr(Math.abs(calDeg))+')');
+    try{speak('Поправка зафиксирована');}catch(e){}
+  }catch(e){}
 };
 var calReset=document.getElementById('cmpCalReset');
 if(calReset)calReset.onclick=function(){
@@ -3450,21 +3463,23 @@ if(calReset)calReset.onclick=function(){
   if(info)info.textContent='Поправки не заданы';
 };
 function onOri(e){
-  if(e.alpha==null)return;
-  if(!oriSeen){
-    oriSeen=true;
-    var w=document.getElementById('cmpManWrap');
-    if(w)w.hidden=true;
-  }
-  var tilt=Math.hypot(e.beta||0,e.gamma||0);
-  var tl=document.getElementById('cmpTilt');
-  if(tl)tl.hidden=tilt<=12;
-  if(manual)return;
-  var az;
-  if(typeof e.webkitCompassHeading==='number')az=e.webkitCompassHeading;
-  else if(useAbs)az=e.alpha!=null?e.alpha:0;
-  else az=(360-(e.alpha||0))%360;
-  target=((az%360)+360)%360;
+  try{
+    if(e.alpha==null)return;
+    if(!oriSeen){
+      oriSeen=true;
+      var w=document.getElementById('cmpManWrap');
+      if(w)w.hidden=true;
+    }
+    var tilt=Math.hypot(e.beta||0,e.gamma||0);
+    var tl=document.getElementById('cmpTilt');
+    if(tl)tl.hidden=tilt<=12;
+    if(manual)return;
+    var az;
+    if(typeof e.webkitCompassHeading==='number')az=e.webkitCompassHeading;
+    else if(useAbs)az=e.alpha!=null?e.alpha:0;
+    else az=(360-(e.alpha||0))%360;
+    target=((az%360)+360)%360;
+  }catch(e){}
 }
 if(useAbs)window.addEventListener('deviceorientationabsolute',onOri,true);
 else window.addEventListener('deviceorientation',onOri,true);
