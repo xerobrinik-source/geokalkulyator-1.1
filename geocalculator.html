@@ -3379,14 +3379,14 @@ setTimeout(showConv,500);
 })();
 </script>
 <script>
-/* ===== Патч 59: оформление ответов (замена 56).
-Работает с текстовыми узлами напрямую и не зависит от структуры блока.
+/* ===== Патч 60: оформление ответов (замена 59).
+Исправление: единицы «м» в конце строки больше не ломают разбор.
 Минус — переносом точки в зону привязки, округление до целых метров,
-полные координаты в скобках. Кнопки не трогаются, повторные проходы безопасны ===== */
+полные координаты в скобках. Кнопки не трогаются, повторы безопасны ===== */
 (function(){
 'use strict';
 if(typeof hasDoc==='undefined'||!hasDoc)return;
-if(window.__p59)return;window.__p59=true;
+if(window.__p60)return;window.__p60=true;
 
 function refPt(){
   if(typeof myPos!=='undefined'&&myPos&&myPos.sk)return{X:myPos.sk.X,Y:myPos.sk.Y};
@@ -3409,23 +3409,24 @@ function red(v){return ((Math.round(v)%100000)+100000)%100000;}
 
 function fmtLine(axis,body){
   var r=refPt();if(!r)return null;
+  var b=String(body).replace(/\s*м\.?\s*$/,'').trim(); /* срезаем единицы — источник сбоя */
   var full=null;
-  var mParen=body.match(/^([−-]?[\d\u00A0\u202F ]+(?:[.,]\d+)?)\s*м\s*\(([\d\u00A0\u202F ]+)\)$/);
+  var mParen=b.match(/^([−-]?[\d\u00A0\u202F ]+(?:[.,]\d+)?)\s*\(([\d\u00A0\u202F ]+)\)$/);
   if(mParen){
     var p=parseNum(mParen[2]);
-    if(p!=null&&Math.abs(p)>=1e6)full=Math.round(p);
+    if(p!=null&&Math.abs(p)>=1e6)full=Math.round(p); /* скобки — истина, не пересчитываем */
   }
   if(full==null){
-    var v=parseNum(body);
+    var v=parseNum(b);
     if(v==null)return null;
     if(Math.abs(v)>=1e6)full=Math.round(v);
-    else full=Math.round(blockFor(axis,r)+v);
+    else full=Math.round(blockFor(axis,r)+v); /* сокращённое или минус → блок ввода */
   }
   return axis+'\u2082 = '+group(red(full))+' м ('+group(full)+')';
 }
 function fmtText(t){
   return t.split('\n').map(function(line){
-    var m=line.match(/^([XY])[₂2]\s*=\s*(.+?)\s*$/);
+    var m=line.match(/^([XY])\s*[₂2]\s*=\s*(.+?)\s*$/);
     if(!m)return line;
     var out=fmtLine(m[1],m[2]);
     return out==null?line:out;
@@ -3433,12 +3434,12 @@ function fmtText(t){
 }
 function voicePass(v){
   var r=refPt();if(!r)return v;
-  v=v.replace(/([ХхX][₂2]?\D{0,3})([−-]?[\d\u00A0\u202F ]+(?:[.,]\d+)?)/g,function(m,lab,num){
+  v=v.replace(/([ХхX]\s*[₂2]?\D{0,3})([−-]?[\d\u00A0\u202F ]+(?:[.,]\d+)?)/g,function(m,lab,num){
     var x=parseNum(num);if(x==null)return m;
     if(Math.abs(x)<1e6)x=Math.round(blockFor('X',r)+x);
     return lab+String(Math.round(x)%100000);
   });
-  v=v.replace(/([УуY][₂2]?\D{0,3})([−-]?[\d\u00A0\u202F ]+(?:[.,]\d+)?)/g,function(m,lab,num){
+  v=v.replace(/([УуY]\s*[₂2]?\D{0,3})([−-]?[\d\u00A0\u202F ]+(?:[.,]\d+)?)/g,function(m,lab,num){
     var y=parseNum(num);if(y==null)return m;
     if(Math.abs(y)<1e6)y=Math.round(blockFor('Y',r)+y);
     return lab+String(Math.round(y)%100000);
@@ -3487,7 +3488,7 @@ try{
 }catch(e){}
 setInterval(apply,500);
 
-if(typeof window.speakSolution==='function'&&!window.speakSolution.__p59){
+if(typeof window.speakSolution==='function'&&!window.speakSolution.__p60){
   var ns=function(res){
     if(!res){speak('Ответа ещё нет');return;}
     setTimeout(function(){
@@ -3495,7 +3496,7 @@ if(typeof window.speakSolution==='function'&&!window.speakSolution.__p59){
       if(v)speak('Решение готово. '+voicePass(v));
     },150);
   };
-  ns.__p59=true;window.speakSolution=ns;
+  ns.__p60=true;window.speakSolution=ns;
 }
 })();
 </script>
