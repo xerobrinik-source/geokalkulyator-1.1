@@ -3379,20 +3379,62 @@ setTimeout(showConv,500);
 })();
 </script>
 <script>
-/* ===== Патч 60: оформление ответов (замена 59).
-Исправление: единицы «м» в конце строки больше не ломают разбор.
+/* ===== Патч 61: оформление ответов (замена 60).
+Работает и без GPS: последняя известная привязка хранится постоянно,
+ручная привязка сетки — в «Мои координаты».
 Минус — переносом точки в зону привязки, округление до целых метров,
-полные координаты в скобках. Кнопки не трогаются, повторы безопасны ===== */
+полные координаты в скобках. Озвучка и текст всегда совпадают ===== */
 (function(){
 'use strict';
 if(typeof hasDoc==='undefined'||!hasDoc)return;
-if(window.__p60)return;window.__p60=true;
+if(window.__p61)return;window.__p61=true;
 
+/* --- источник привязки: GPS → ручная привязка → последняя известная --- */
 function refPt(){
-  if(typeof myPos!=='undefined'&&myPos&&myPos.sk)return{X:myPos.sk.X,Y:myPos.sk.Y};
-  try{var a=LS.get('anchorPos',null);if(a&&isFinite(a.X)&&isFinite(a.Y))return a;}catch(e){}
+  if(typeof myPos!=='undefined'&&myPos&&myPos.sk){
+    try{LS.set('lastRef',{X:myPos.sk.X,Y:myPos.sk.Y});}catch(e){}
+    return{X:myPos.sk.X,Y:myPos.sk.Y};
+  }
+  try{
+    var a=LS.get('anchorPos',null);
+    if(a&&isFinite(a.X)&&isFinite(a.Y))return a;
+  }catch(e){}
+  try{
+    var l=LS.get('lastRef',null);
+    if(l&&isFinite(l.X)&&isFinite(l.Y))return l;
+  }catch(e){}
   return null;
 }
+
+/* --- ручная привязка сетки: поля и кнопка в «Мои координаты» --- */
+(function(){
+  var card=document.getElementById('coordsCard');
+  card=card?card.closest('.card'):null;
+  if(!card||document.getElementById('anchorSave'))return;
+  var wrap=document.createElement('div');
+  wrap.innerHTML='<div class="hint">Привязка сетки (если GPS не ловит): полные X и Y вашей зоны.</div>'
+    +'<div class="row"><div class="f"><input id="anchorX" inputmode="numeric" placeholder="X, напр. 5232209"></div>'
+    +'<div class="f"><input id="anchorY" inputmode="numeric" placeholder="Y, напр. 6654611"></div></div>'
+    +'<button class="btn sec" id="anchorSave">Сохранить привязку сетки</button>';
+  card.appendChild(wrap);
+  var ex=document.getElementById('anchorX'),ey=document.getElementById('anchorY');
+  var lp=LS.get('lastRef',null);
+  if(lp&&ex.value===''&&ey.value===''){
+    ex.value=String(Math.round(lp.X));ey.value=String(Math.round(lp.Y));
+  }
+  document.getElementById('anchorSave').onclick=function(){
+    var x=parseFloat(String(ex.value).replace(',','.').replace(/[\u00A0\u202F ]/g,''));
+    var y=parseFloat(String(ey.value).replace(',','.').replace(/[\u00A0\u202F ]/g,''));
+    if(!isFinite(x)||!isFinite(y)||x<100000||x>9999999||y<1000000||y>9999999){
+      try{speak('Введите полные координаты привязки');}catch(e){}
+      return;
+    }
+    LS.set('anchorPos',{X:x,Y:y});LS.set('lastRef',{X:x,Y:y});
+    try{speak('Привязка сетки сохранена');}catch(e){}
+  };
+})();
+
+/* --- оформление ответа --- */
 function parseNum(s){
   var t=String(s).replace(/[\u00A0\u202F ]/g,'');
   var neg=/^[−-]/.test(t);t=t.replace(/^[−-]/,'');
@@ -3408,21 +3450,31 @@ function blockFor(ax,r){var ref=ax==='X'?r.X:r.Y;return ref-(ref%100000);}
 function red(v){return ((Math.round(v)%100000)+100000)%100000;}
 
 function fmtLine(axis,body){
-  var r=refPt();if(!r)return null;
-  var b=String(body).replace(/\s*м\.?\s*$/,'').trim(); /* срезаем единицы — источник сбоя */
-  var full=null;
-  var mParen=b.match(/^([−-]?[\d\u00A0\u202F ]+(?:[.,]\d+)?)\s*\(([\d\u00A0\u202F ]+)\)$/);
-  if(mParen){
-    var p=parseNum(mParen[2]);
-    if(p!=null&&Math.abs(p)>=1e6)full=Math.round(p); /* скобки — истина, не пересчитываем */
+  var r=refPt();
+  var b=String(body).replace(/\s*м\.?\s*$/,'').trim(); /* единицы не ломают разбор */
+  if(r){
+    var full=null;
+    var mParen=b.match(/^([−-]?[\d\u00A0\u202F ]+(?:[.,]\d+)?)\s*\(([\d\u00A0\u202F ]+)\)$/);
+    if(mParen){
+      var p=parseNum(mParen[2]);
+      if(p!=null&&Math.abs(p)>=1e6)full=Math.round(p); /* скобки — истина */
+    }
+    if(full==null){
+      var v=parseNum(b);
+      if(v!=null){
+        if(Math.abs(v)>=1e6)full=Math.round(v);
+        else full=Math.round(blockFor(axis,r)+v); /* минус и сокращённое — от зоны */
+      }
+    }
+    if(full==null)return null;
+    return axis+'\u2082 = '+group(red(full))+' м ('+group(full)+')';
   }
-  if(full==null){
-    var v=parseNum(b);
-    if(v==null)return null;
-    if(Math.abs(v)>=1e6)full=Math.round(v);
-    else full=Math.round(blockFor(axis,r)+v); /* сокращённое или минус → блок ввода */
-  }
-  return axis+'\u2082 = '+group(red(full))+' м ('+group(full)+')';
+  /* привязки нет совсем: хотя бы округляем до целых */
+  var v2=parseNum(b);
+  if(v2==null)return null;
+  var w=Math.round(v2);
+  if(Math.abs(w)>=1e6)w=red(w);
+  return axis+'\u2082 = '+group(w)+' м';
 }
 function fmtText(t){
   return t.split('\n').map(function(line){
@@ -3488,7 +3540,7 @@ try{
 }catch(e){}
 setInterval(apply,500);
 
-if(typeof window.speakSolution==='function'&&!window.speakSolution.__p60){
+if(typeof window.speakSolution==='function'&&!window.speakSolution.__p61){
   var ns=function(res){
     if(!res){speak('Ответа ещё нет');return;}
     setTimeout(function(){
@@ -3496,7 +3548,7 @@ if(typeof window.speakSolution==='function'&&!window.speakSolution.__p60){
       if(v)speak('Решение готово. '+voicePass(v));
     },150);
   };
-  ns.__p60=true;window.speakSolution=ns;
+  ns.__p61=true;window.speakSolution=ns;
 }
 })();
 </script>
