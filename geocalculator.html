@@ -3346,13 +3346,14 @@ boot();
 })();
 </script>
 <script>
-/* ===== Патч 47: компас со сглаживанием — замена патча 44.
-Показания усредняются, экран обновляется 6–7 раз в секунду ===== */
+/* ===== Патч 49: компас — плавный рендер как в системном приложении.
+Замена патча 48. Отрисовка каждый кадр (rAF) с интерполяцией,
+текст — 10 раз в секунду. Первая строка — магнитный азимут,
+совпадающий со встроенным компасом телефона ===== */
 (function(){
 'use strict';
 if(typeof hasDoc==='undefined'||!hasDoc)return;
-if(window.__cmp47)return;window.__cmp47=true;
-var K=0.15; /* 0.15 — плавно; если всё ещё дёргается — уменьшите до 0.08 */
+if(window.__cmp49)return;window.__cmp49=true;
 
 function ensureUI(){
   try{
@@ -3368,7 +3369,7 @@ function ensureUI(){
       var sec=document.createElement('section');
       sec.id='tab-compass';sec.className='tab';
       sec.innerHTML='<div class="card center"><h3>🧭 Компас</h3>'
-        +'<div id="cmpDial" style="width:230px;height:230px;margin:12px auto;border:2px solid var(--line);border-radius:50%;position:relative;transition:transform .3s linear">'
+        +'<div id="cmpDial" style="width:230px;height:230px;margin:12px auto;border:2px solid var(--line);border-radius:50%;position:relative">'
         +'<span style="position:absolute;top:6px;left:50%;transform:translateX(-50%);color:var(--warn);font-weight:700">С</span>'
         +'<span style="position:absolute;right:8px;top:50%;transform:translateY(-50%)">В</span>'
         +'<span style="position:absolute;bottom:6px;left:50%;transform:translateX(-50%)">Ю</span>'
@@ -3376,11 +3377,16 @@ function ensureUI(){
         +'<div style="position:absolute;left:50%;top:12px;bottom:12px;width:2px;background:var(--warn);transform:translateX(-50%)"></div>'
         +'</div>'
         +'<div id="cmpOut" class="res">Ждём данные датчика…</div>'
-        +'<div class="f"><label>Поправка (ДУ = Азимут + поправка), например 0-50 или −0-25</label>'
-        +'<input id="cmpCorr" placeholder="0-00"></div>'
-        +'<div class="f" id="cmpManWrap" hidden><label>Датчика нет — задайте направление вручную (градусы)</label>'
-        +'<input id="cmpMan" type="range" min="0" max="359" value="0"></div>'
-        +'<div class="hint" id="cmpHint">Показания сглаживаются: стрелка движется плавно, цифры обновляются несколько раз в секунду. Держите телефон горизонтально, вдали от металла. Для калибровки опишите телефоном восьмёрку.</div>'
+        +'<div class="hint" id="cmpTilt" hidden style="color:var(--warn)">Телефон наклонён — держите горизонтально, точность снижена</div>'
+        +'<div class="f"><label>Магнитное склонение δ (°, восточное «+»): Запорожская обл. сейчас ≈ +7,5</label>'
+        +'<input id="cmpDecl" inputmode="decimal" placeholder="7.5"></div>'
+        +'<div class="hint" id="cmpConv">Сближение осей: — (определяется по координатам)</div>'
+        +'<div class="f"><label>Поверка: дирекционный угол на видимый ориентир (например 15-30 или 92.5)</label>'
+        +'<input id="cmpCalA" inputmode="decimal" placeholder="15-30"></div>'
+        +'<button class="btn sec" id="cmpCalBtn">Зафиксировать поправку по ориентиру</button>'
+        +'<button class="btn sec" id="cmpCalReset">Сбросить поправки</button>'
+        +'<div class="hint" id="cmpCalInfo">Поправки не заданы</div>'
+        +'<div class="hint">Первая строка (магнитный азимут) должна совпадать со встроенным компасом телефона. Дирекционный угол отличается от него на склонение и сближение — это правильно.</div>'
         +'</div>';
       main.appendChild(sec);
     }
@@ -3397,60 +3403,126 @@ function ensureUI(){
 }
 ensureUI();setTimeout(ensureUI,300);setTimeout(ensureUI,1200);
 
-var corrMils=LS.get('cmpCorr',0),oriSeen=false,manual=false,smooth=null,lastUI=0;
-function corrParse(s){
+var declDeg=LS.get('cmpDecl',null),calDeg=LS.get('cmpCalOff',0);
+var oriSeen=false,manual=false;
+var target=null,shown=null,lastT=0,lastTxt=0,relWarned=false;
+
+function parseDeg(s){
   s=String(s||'').trim().replace('−','-').replace(',','.');
-  if(!s)return 0;
+  if(s==='')return null;
+  var v=parseFloat(s);
+  return isNaN(v)?null:v;
+}
+function convDeg(){
+  try{
+    if(!myPos||!myPos.sk)return null;
+    var X=myPos.sk.X,Y=myPos.sk.Y,z=myPos.sk.zone||6;
+    var dx=Y-(z*1e6+500000);
+    var B=(X/111320)*D2R;
+    return dx*Math.tan(B)/111320;
+  }catch(e){return null;}
+}
+function parseCorrAngle(s){
+  s=String(s||'').trim().replace('−','-').replace(',','.');
+  if(s==='')return NaN;
   var neg=s[0]==='-';if(neg)s=s.slice(1);
   var m=s.match(/^(\d+)[-](\d{1,3})$/);
-  var dels;
-  if(m)dels=parseInt(m[1],10)*100+parseInt(m[2],10);
-  else{var f=parseFloat(s);if(isNaN(f))return 0;dels=f;}
-  return (neg?-1:1)*dels;
+  if(m)return (neg?-1:1)*(parseInt(m[1],10)*100+parseInt(m[2],10))*0.06;
+  var v=parseFloat(s);
+  return isNaN(v)?NaN:(neg?-v:v);
 }
-function corrFmt(d){
-  var neg=d<0;d=Math.abs(Math.round(d));
-  return (neg?'−':'')+Math.floor(d/100)+'-'+String(d%100).padStart(2,'0');
+function showConv(){
+  var c=convDeg(),el=document.getElementById('cmpConv');
+  if(el)el.innerHTML='Сближение осей: '+(c==null?'— (нужны координаты)'
+    :((c>=0?'+':'−')+Math.abs(c).toFixed(1)+'° ('+milStr(Math.abs(c))+')'));
 }
-function setAz(az){
-  az=((az%360)+360)%360;
-  var azMil=az*6000/360;
-  var duMil=((azMil+corrMils)%6000+6000)%6000,du=duMil*0.06;
-  var back=(du+180)%360;
-  var o=document.getElementById('cmpOut');
-  if(o)o.innerHTML='Азимут магнитный: <b>'+az.toFixed(1)+'°</b> ('+milStr(az)+')<br>'
-    +'Дирекционный угол: <b>'+du.toFixed(1)+'°</b> ('+milStr(du)+')<br>'
-    +'Обратный ДУ: '+back.toFixed(1)+'° ('+milStr(back)+')';
+function corrections(){
+  var c=convDeg();if(c==null)c=0;
+  return (declDeg||0)+(calDeg||0)+c;
+}
+function calcDu(az){
+  var du=az+corrections();
+  return ((du%360)+360)%360;
+}
+function paint(az){
+  /* диск — каждый кадр, без CSS-перехода: плавно и без отставания */
   var d=document.getElementById('cmpDial');
   if(d)d.style.transform='rotate('+(-az)+'deg)';
+  var now=Date.now();
+  if(now-lastTxt<100)return;
+  lastTxt=now;
+  var du=calcDu(az),back=(du+180)%360;
+  var o=document.getElementById('cmpOut');
+  if(o)o.innerHTML='Магнитный азимут: <b>'+az.toFixed(1)+'°</b> ('+milStr(az)+')<br>'
+    +'Дирекционный угол: <b>'+du.toFixed(1)+'°</b> ('+milStr(du)+')<br>'
+    +'Обратный ДУ: '+back.toFixed(1)+'° ('+milStr(back)+')'
+    +(calDeg?'<br><span style="font-size:12px">учтена поверка: '+(calDeg>=0?'+':'')+calDeg.toFixed(1)+'°</span>':'');
+  showConv();
 }
-var corrEl=document.getElementById('cmpCorr');
-if(corrEl){
-  corrEl.value=corrFmt(corrMils);
-  corrEl.addEventListener('change',function(){
-    corrMils=corrParse(corrEl.value);LS.set('cmpCorr',corrMils);
-    corrEl.value=corrFmt(corrMils);
+/* главный цикл отрисовки — каждый кадр */
+function raf(ts){
+  var dt=lastT?Math.min((ts-lastT)/1000,0.2):0.05;lastT=ts;
+  if(target!=null&&!manual){
+    if(shown==null)shown=target;
+    else{
+      var dl=((target-shown+540)%360)-180;
+      var K=1-Math.exp(-dt/0.08); /* постоянная времени 80 мс — как в системном компасе */
+      shown=((shown+dl*K)%360+360)%360;
+    }
+    paint(shown);
+  }
+  requestAnimationFrame(raf);
+}
+requestAnimationFrame(raf);
+
+var declEl=document.getElementById('cmpDecl');
+if(declEl){
+  declEl.value=declDeg==null?'':String(declDeg);
+  declEl.addEventListener('change',function(){
+    declDeg=parseDeg(declEl.value);
+    LS.set('cmpDecl',declDeg==null?0:declDeg);
+    if(declDeg==null)declDeg=0;
   });
 }
+var calBtn=document.getElementById('cmpCalBtn');
+if(calBtn)calBtn.onclick=function(){
+  var t=parseCorrAngle(document.getElementById('cmpCalA').value);
+  if(isNaN(t)){try{speak('Введите дирекционный угол на ориентир');}catch(e){}return;}
+  if(target==null){try{speak('Датчик ещё не готов');}catch(e){}return;}
+  var base=target+(declDeg||0)+(convDeg()||0);
+  base=((base%360)+360)%360;
+  calDeg=((t-base+540)%360)-180;
+  LS.set('cmpCalOff',calDeg);
+  var info=document.getElementById('cmpCalInfo');
+  if(info)info.textContent='Поверка учтена: '+((calDeg>=0?'+':'')+calDeg.toFixed(1)+'° ('+milStr(Math.abs(calDeg))+')');
+  try{speak('Поправка зафиксирована');}catch(e){}
+};
+var calReset=document.getElementById('cmpCalReset');
+if(calReset)calReset.onclick=function(){
+  calDeg=0;declDeg=null;LS.set('cmpCalOff',0);LS.set('cmpDecl',0);
+  if(declEl)declEl.value='';
+  var info=document.getElementById('cmpCalInfo');
+  if(info)info.textContent='Поправки не заданы';
+  try{speak('Поправки сброшены');}catch(e){}
+};
 function onOri(e){
   if(e.alpha==null)return;
   if(!oriSeen){
     oriSeen=true;
-    var w=document.getElementById('cmpManWrap'),ht=document.getElementById('cmpHint');
+    var w=document.getElementById('cmpManWrap');
     if(w)w.hidden=true;
   }
+  if(e.absolute===false&&!relWarned){
+    relWarned=true;
+    var ht=document.getElementById('cmpHint');
+    if(ht)ht.textContent='Датчик не абсолютный — перед работой опишите телефоном восьмёрку для калибровки.';
+  }
+  var tilt=Math.hypot(e.beta||0,e.gamma||0);
+  var tl=document.getElementById('cmpTilt');
+  if(tl)tl.hidden=tilt<=12;
   if(manual)return;
   var az=(typeof e.webkitCompassHeading==='number')?e.webkitCompassHeading:(360-e.alpha)%360;
-  az=((az%360)+360)%360;
-  if(smooth==null)smooth=az;
-  else{
-    var dl=((az-smooth+540)%360)-180;
-    smooth=((smooth+dl*K)%360+360)%360;
-  }
-  var now=Date.now();
-  if(now-lastUI<150)return;
-  lastUI=now;
-  setAz(smooth);
+  target=((az%360)+360)%360;
 }
 window.addEventListener('deviceorientationabsolute',onOri,true);
 window.addEventListener('deviceorientation',onOri,true);
@@ -3461,9 +3533,10 @@ setTimeout(function(){
     var o=document.getElementById('cmpOut');
     if(o)o.innerHTML='Магнитометр недоступен (или отключён). Задайте направление вручную ползунком.';
     var m=document.getElementById('cmpMan');
-    if(m)m.addEventListener('input',function(){manual=true;setAz(+m.value);});
+    if(m)m.addEventListener('input',function(){manual=true;target=+m.value;paint(+m.value);});
   }
 },2500);
+setTimeout(showConv,500);
 })();
 </script>
 
