@@ -3160,134 +3160,19 @@ window.openPicker=function(pref){
 })();
 </script>
 <script>
-/* ===== Патч 56: оформление ответов (замена 54).
-Только текстовый блок ответа (кнопки не трогаем), устойчивый повторный
-проход (скобки — истина), округление дробных до целых метров,
-полный вид от блока ввода, озвучка — сокращёнными ===== */
+/* ===== Патч 58: компас (замена 57).
+Исправлено зеркальное отображение шкалы: на Android absolute-датчик
+отдаёт alpha против часовой стрелки, курс = (360 − alpha).
+Диск, метки в делениях угломера, стрелка, поправки — без изменений ===== */
 (function(){
 'use strict';
 if(typeof hasDoc==='undefined'||!hasDoc)return;
-if(window.__p56)return;window.__p56=true;
-
-function refPt(){
-  if(typeof myPos!=='undefined'&&myPos&&myPos.sk)return{X:myPos.sk.X,Y:myPos.sk.Y};
-  try{var a=LS.get('anchorPos',null);if(a&&isFinite(a.X)&&isFinite(a.Y))return a;}catch(e){}
-  return null;
-}
-function parseNum(s){
-  var t=String(s).replace(/[\u00A0\u202F ]/g,'');
-  var neg=/^[−-]/.test(t);t=t.replace(/^[−-]/,'');
-  if(!/^\d+(?:[.,]\d+)?$/.test(t))return null;
-  var v=parseFloat(t.replace(',','.'));
-  return isNaN(v)?null:(neg?-v:v);
-}
-function group(v){
-  var neg=v<0;v=Math.abs(Math.round(v));
-  return (neg?'-':'')+String(v).replace(/\B(?=(\d{3})+(?!\d))/g,'\u00A0');
-}
-function blockFor(ax,r){var ref=ax==='X'?r.X:r.Y;return ref-(ref%100000);}
-function red(v){return ((Math.round(v)%100000)+100000)%100000;}
-
-function fmtLine(axis,body){
-  var r=refPt();if(!r)return null;
-  var full=null;
-  var mParen=body.match(/^([−-]?[\d\u00A0\u202F ]+(?:[.,]\d+)?)\s*м\s*\(([\d\u00A0\u202F ]+)\)$/);
-  if(mParen){
-    var p=parseNum(mParen[2]);
-    if(p!=null&&Math.abs(p)>=1e6)full=Math.round(p); /* в скобках уже полный — он и истина */
-  }
-  if(full==null){
-    var v=parseNum(body);
-    if(v==null)return null;
-    if(Math.abs(v)>=1e6)full=Math.round(v);          /* приложение выдало полный вид */
-    else full=Math.round(blockFor(axis,r)+v);        /* сокращённое или минус → блок ввода */
-  }
-  if(full==null)return null;
-  return axis+'\u2082 = '+group(red(full))+' м ('+group(full)+')';
-}
-function fmtText(t){
-  return t.split('\n').map(function(line){
-    var m=line.match(/^([XY])[₂2]\s*=\s*(.+?)\s*$/);
-    if(!m)return line;
-    var out=fmtLine(m[1],m[2]);
-    return out==null?line:out;
-  }).join('\n');
-}
-function voicePass(v){
-  var r=refPt();if(!r)return v;
-  v=v.replace(/([ХхX][₂2]?\D{0,3})([−-]?[\d\u00A0\u202F ]+(?:[.,]\d+)?)/g,function(m,lab,num){
-    var x=parseNum(num);if(x==null)return m;
-    if(Math.abs(x)<1e6)x=Math.round(blockFor('X',r)+x);
-    return lab+String(Math.round(x)%100000);
-  });
-  v=v.replace(/([УуY][₂2]?\D{0,3})([−-]?[\d\u00A0\u202F ]+(?:[.,]\d+)?)/g,function(m,lab,num){
-    var y=parseNum(num);if(y==null)return m;
-    if(Math.abs(y)<1e6)y=Math.round(blockFor('Y',r)+y);
-    return lab+String(Math.round(y)%100000);
-  });
-  return v;
-}
-var busy=false,lastFmt='';
-function apply(){
-  if(busy)return;
-  try{
-    var el=document.getElementById('taskRes');if(!el)return;
-    var res=el.querySelector('.res');if(!res)return;
-    var t=res.textContent||'';if(!t.trim())return;
-    if(t===lastFmt)return;
-    var nt=fmtText(t);
-    lastFmt=nt===t?t:nt;
-    if(nt!==t){
-      busy=true;
-      try{
-        res.textContent=nt;
-        var html='<div class="res">'+esc(nt)+'</div>';
-        if(typeof curResult!=='undefined'&&curResult){
-          curResult.voice=voicePass(String(curResult.voice||''));
-          curResult.html=html;
-        }
-        if(typeof LS!=='undefined'&&typeof curTask!=='undefined'&&curTask)
-          LS.set('res_'+curTask,{html:html,voice:(typeof curResult!=='undefined'&&curResult)?curResult.voice:''});
-        if(typeof journal!=='undefined'&&journal&&journal[0]){
-          journal[0].text=nt;LS.set('journal',journal);
-          try{if(typeof renderJournal==='function')renderJournal();}catch(e){}
-        }
-      }finally{busy=false;}
-    }
-  }catch(e){}
-}
-try{
-  new MutationObserver(function(){setTimeout(apply,30);})
-    .observe(document.body,{childList:true,subtree:true,characterData:true});
-}catch(e){}
-setInterval(apply,400);
-if(typeof window.speakSolution==='function'&&!window.speakSolution.__p56){
-  var ns=function(res){
-    if(!res){speak('Ответа ещё нет');return;}
-    setTimeout(function(){
-      var v=(typeof curResult!=='undefined'&&curResult&&curResult.voice)?curResult.voice:(res.voice||'');
-      if(v)speak('Решение готово. '+voicePass(v));
-    },150);
-  };
-  ns.__p56=true;window.speakSolution=ns;
-}
-})();
-</script>
-<script>
-/* ===== Патч 57: компас (замена 55).
-Верхняя надпись курса убрана — по просьбе; строка координат и все подписи
-теперь самодостаточны; цикл анимации неубиваемый: перезапускается до
-отрисовки и защищён от ошибок — компас не может замереть ===== */
-(function(){
-'use strict';
-if(typeof hasDoc==='undefined'||!hasDoc)return;
-if(window.__cmp57)return;window.__cmp57=true;
+if(window.__cmp58)return;window.__cmp58=true;
 
 function grp(v){
   var neg=v<0;v=Math.abs(Math.round(v));
   return (neg?'−':'')+String(v).replace(/\B(?=(\d{3})+(?!\d))/g,'\u00A0');
 }
-
 function ensureUI(){
   try{
     var hb=document.querySelector('.hbtns')||document.querySelector('header');
@@ -3334,6 +3219,7 @@ function ensureUI(){
         t.style.cssText='position:absolute;left:50%;top:6px;width:'+(maj?'2px':'1px')+';height:'+(maj?'16px':'9px')+';background:var(--mut);opacity:'+(maj?'.9':'.55')+';transform-origin:50% '+(R-6)+'px;transform:translateX(-50%) rotate('+(i*5)+'deg)';
         dial.appendChild(t);
       }
+      /* числа по кольцу — деления угломера: 30° = 5-00, 90° = 15-00, 300° = 50-00 */
       for(var d=0;d<360;d+=30){
         var a=d*Math.PI/180,rr=R-38;
         var lb=document.createElement('div');
@@ -3359,7 +3245,6 @@ ensureUI();setTimeout(ensureUI,300);setTimeout(ensureUI,1200);
 var declDeg=LS.get('cmpDecl',null),calDeg=LS.get('cmpCalOff',0);
 var oriSeen=false,manual=false;
 var target=null,shown=null,lastT=0,lastTxt=0;
-var useAbs=('ondeviceorientationabsolute' in window);
 
 function parseDeg(s){
   s=String(s||'').trim().replace('−','-').replace(',','.');
@@ -3413,7 +3298,6 @@ function paint(az){
     showConv();
   }catch(e){}
 }
-/* неубиваемый цикл: сначала перезапуск, потом отрисовка в защите */
 function raf(ts){
   requestAnimationFrame(raf);
   try{
@@ -3476,13 +3360,11 @@ function onOri(e){
     if(manual)return;
     var az;
     if(typeof e.webkitCompassHeading==='number')az=e.webkitCompassHeading;
-    else if(useAbs)az=e.alpha!=null?e.alpha:0;
-    else az=(360-(e.alpha||0))%360;
+    else az=((360-(e.alpha||0))%360+360)%360; /* ИСПРАВЛЕНО: курс по часовой от севера */
     target=((az%360)+360)%360;
   }catch(e){}
 }
-if(useAbs)window.addEventListener('deviceorientationabsolute',onOri,true);
-else window.addEventListener('deviceorientation',onOri,true);
+window.addEventListener('deviceorientationabsolute',onOri,true);
 setTimeout(function(){
   if(!oriSeen){
     var w=document.getElementById('cmpManWrap');
@@ -3494,6 +3376,127 @@ setTimeout(function(){
   }
 },2500);
 setTimeout(showConv,500);
+})();
+</script>
+<script>
+/* ===== Патч 59: оформление ответов (замена 56).
+Работает с текстовыми узлами напрямую и не зависит от структуры блока.
+Минус — переносом точки в зону привязки, округление до целых метров,
+полные координаты в скобках. Кнопки не трогаются, повторные проходы безопасны ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+if(window.__p59)return;window.__p59=true;
+
+function refPt(){
+  if(typeof myPos!=='undefined'&&myPos&&myPos.sk)return{X:myPos.sk.X,Y:myPos.sk.Y};
+  try{var a=LS.get('anchorPos',null);if(a&&isFinite(a.X)&&isFinite(a.Y))return a;}catch(e){}
+  return null;
+}
+function parseNum(s){
+  var t=String(s).replace(/[\u00A0\u202F ]/g,'');
+  var neg=/^[−-]/.test(t);t=t.replace(/^[−-]/,'');
+  if(!/^\d+(?:[.,]\d+)?$/.test(t))return null;
+  var v=parseFloat(t.replace(',','.'));
+  return isNaN(v)?null:(neg?-v:v);
+}
+function group(v){
+  var neg=v<0;v=Math.abs(Math.round(v));
+  return (neg?'-':'')+String(v).replace(/\B(?=(\d{3})+(?!\d))/g,'\u00A0');
+}
+function blockFor(ax,r){var ref=ax==='X'?r.X:r.Y;return ref-(ref%100000);}
+function red(v){return ((Math.round(v)%100000)+100000)%100000;}
+
+function fmtLine(axis,body){
+  var r=refPt();if(!r)return null;
+  var full=null;
+  var mParen=body.match(/^([−-]?[\d\u00A0\u202F ]+(?:[.,]\d+)?)\s*м\s*\(([\d\u00A0\u202F ]+)\)$/);
+  if(mParen){
+    var p=parseNum(mParen[2]);
+    if(p!=null&&Math.abs(p)>=1e6)full=Math.round(p);
+  }
+  if(full==null){
+    var v=parseNum(body);
+    if(v==null)return null;
+    if(Math.abs(v)>=1e6)full=Math.round(v);
+    else full=Math.round(blockFor(axis,r)+v);
+  }
+  return axis+'\u2082 = '+group(red(full))+' м ('+group(full)+')';
+}
+function fmtText(t){
+  return t.split('\n').map(function(line){
+    var m=line.match(/^([XY])[₂2]\s*=\s*(.+?)\s*$/);
+    if(!m)return line;
+    var out=fmtLine(m[1],m[2]);
+    return out==null?line:out;
+  }).join('\n');
+}
+function voicePass(v){
+  var r=refPt();if(!r)return v;
+  v=v.replace(/([ХхX][₂2]?\D{0,3})([−-]?[\d\u00A0\u202F ]+(?:[.,]\d+)?)/g,function(m,lab,num){
+    var x=parseNum(num);if(x==null)return m;
+    if(Math.abs(x)<1e6)x=Math.round(blockFor('X',r)+x);
+    return lab+String(Math.round(x)%100000);
+  });
+  v=v.replace(/([УуY][₂2]?\D{0,3})([−-]?[\d\u00A0\u202F ]+(?:[.,]\d+)?)/g,function(m,lab,num){
+    var y=parseNum(num);if(y==null)return m;
+    if(Math.abs(y)<1e6)y=Math.round(blockFor('Y',r)+y);
+    return lab+String(Math.round(y)%100000);
+  });
+  return v;
+}
+var busy=false,lastRun=0;
+function apply(){
+  if(busy)return;
+  var now=Date.now();
+  if(now-lastRun<150)return;
+  lastRun=now;
+  try{
+    var root=document.getElementById('taskRes');if(!root)return;
+    var t=root.textContent||'';
+    if(!/[XY]\s*[₂2]\s*=/.test(t))return;
+    busy=true;
+    try{
+      var w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,null),n,list=[];
+      while(n=w.nextNode())list.push(n);
+      var changed=false;
+      list.forEach(function(node){
+        var s=node.nodeValue;
+        if(!s||s.indexOf('=')<0)return;
+        var ns=fmtText(s);
+        if(ns!==s){node.nodeValue=ns;changed=true;}
+      });
+      if(changed){
+        var t2=root.textContent||'';
+        if(typeof curResult!=='undefined'&&curResult)curResult.voice=voicePass(String(curResult.voice||''));
+        if(typeof LS!=='undefined'&&typeof curTask!=='undefined'&&curTask){
+          var html='<div class="res">'+esc(t2)+'</div>';
+          LS.set('res_'+curTask,{html:html,voice:(typeof curResult!=='undefined'&&curResult)?curResult.voice:''});
+        }
+        if(typeof journal!=='undefined'&&journal&&journal[0]){
+          journal[0].text=t2;LS.set('journal',journal);
+          try{if(typeof renderJournal==='function')renderJournal();}catch(e){}
+        }
+      }
+    }finally{busy=false;}
+  }catch(e){}
+}
+try{
+  new MutationObserver(function(){setTimeout(apply,30);})
+    .observe(document.documentElement,{childList:true,subtree:true,characterData:true});
+}catch(e){}
+setInterval(apply,500);
+
+if(typeof window.speakSolution==='function'&&!window.speakSolution.__p59){
+  var ns=function(res){
+    if(!res){speak('Ответа ещё нет');return;}
+    setTimeout(function(){
+      var v=(typeof curResult!=='undefined'&&curResult&&curResult.voice)?curResult.voice:(res.voice||'');
+      if(v)speak('Решение готово. '+voicePass(v));
+    },150);
+  };
+  ns.__p59=true;window.speakSolution=ns;
+}
 })();
 </script>
 
