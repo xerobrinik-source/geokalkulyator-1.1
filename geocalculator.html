@@ -3199,6 +3199,98 @@ if(resEl){
 })();
 })();
 </script>
+<script>
+/* ===== Патч 41: озвучка ответа — после оформления результата,
+чтобы диктовались сокращённые координаты ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+var p41=window.speakSolution;
+if(typeof p41!=='function')return;
+window.speakSolution=function(result){
+  if(!result){speak('Ответа ещё нет');return;}
+  /* ждём, пока патч 40 перепишет curResult.voice на сокращённые */
+  setTimeout(function(){
+    var v=(curResult&&curResult.voice)?curResult.voice:(result.voice||'');
+    if(v)speak('Решение готово. '+v);
+  },80);
+};
+})();
+</script>
+<script>
+/* ===== Патч 43: закладки — в «Журнал» над расчётами;
+категории: ОП, КНП, Цель, Ориентир ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+var CATS=['ОП','КНП','Цель','Ориентир'];
+
+/* 1. Карточка закладок — наверх вкладки «Журнал» */
+var bmCard=document.getElementById('bmList')?document.getElementById('bmList').closest('.card'):null;
+var jtab=document.getElementById('tab-journal');
+if(bmCard&&jtab&&bmCard.parentElement!==jtab)jtab.insertBefore(bmCard,jtab.firstChild);
+
+/* 2. Показ закладок при открытии «Журнала» */
+var os=window.showTab;
+window.showTab=function(){var r=os.apply(this,arguments);try{if(arguments[0]==='journal')renderBookmarks();}catch(e){}return r;};
+
+/* 3. Порядок групп: ОП, КНП, Цель, Ориентир (свои старые группы — после) */
+var origRB=window.renderBookmarks;
+window.renderBookmarks=function(){
+  origRB.apply(this,arguments);
+  var el=document.getElementById('bmList');if(!el)return;
+  var groups=[],cur=null;
+  [].slice.call(el.children).forEach(function(n){
+    if(n.classList&&n.classList.contains('pgrp')){cur={head:n,items:[]};groups.push(cur);}
+    else if(cur)cur.items.push(n);
+  });
+  var order=CATS.slice();
+  Object.keys(bmGroups()).forEach(function(g){if(order.indexOf(g)<0)order.push(g);});
+  order.forEach(function(g){
+    var gr=groups.filter(function(x){return x.head.textContent.trim()===g;})[0];
+    if(!gr)return;
+    el.appendChild(gr.head);
+    gr.items.forEach(function(n){el.appendChild(n);});
+  });
+};
+
+/* 4. В форме закладки вместо свободной группы — выбор категории */
+window.bmEditForm=function(b){
+  var v=b||{name:'',group:'',x:'',y:'',h:''};
+  var groups=CATS.slice();
+  Object.keys(bmGroups()).forEach(function(g){if(groups.indexOf(g)<0)groups.push(g);});
+  if(v.group&&groups.indexOf(v.group)<0)groups.push(v.group);
+  var cur=v.group||'ОП';
+  return '<h3>'+(b?'Изменить закладку':'Новая закладка')+'</h3>'
+    +'<div class="f"><label>Имя пункта</label><input id="bmName" value="'+esc(v.name)+'" placeholder="Например: ОП-2, перекрёсток"></div>'
+    +'<div class="f"><label>Категория</label><select id="bmGroup">'+groups.map(function(g){return '<option value="'+esc(g)+'"'+(g===cur?' selected':'')+'>'+esc(g)+'</option>';}).join('')+'</select></div>'
+    +'<div class="row"><div class="f"><label>X (м)</label><input id="bmX" inputmode="decimal" value="'+esc(v.x)+'"></div>'
+    +'<div class="f"><label>Y (м)</label><input id="bmY" inputmode="decimal" value="'+esc(v.y)+'"></div>'
+    +'<div class="f"><label>h (м)</label><input id="bmH" inputmode="decimal" value="'+esc(v.h)+'"></div></div>'
+    +'<button class="btn" id="bmSave">Сохранить</button>'
+    +'<button class="btn sec" id="bmCancel">Отмена</button>';
+};
+
+/* 5. Голосовая команда «закладки» — теперь открывает «Журнал» */
+var odc=window.doCommand;
+window.doCommand=function(c){
+  if(c==='bookmarks'){showTab('journal');return;}
+  return odc.apply(this,arguments);
+};
+
+/* 6. Подсказки «во вкладке Ещё» заменяем на «Журнал» (не ломая кнопки) */
+var pb=document.getElementById('pickerBody');
+if(pb){
+  new MutationObserver(function(){
+    if(pb.textContent.indexOf('«Ещё»')<0)return;
+    var w=document.createTreeWalker(pb,NodeFilter.SHOW_TEXT,null),n;
+    while(n=w.nextNode()){
+      if(n.nodeValue.indexOf('«Ещё»')>=0)n.nodeValue=n.nodeValue.split('«Ещё»').join('«Журнал»');
+    }
+  }).observe(pb,{childList:true,subtree:true});
+}
+})();
+</script>
 
 </body>
 </html>
