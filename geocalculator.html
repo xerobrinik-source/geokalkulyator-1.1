@@ -3658,6 +3658,220 @@ if(typeof window.speakSolution==='function'&&!window.speakSolution.__p61){
 }
 })();
 </script>
+<script>
+/* ===== Патч 66: Д-30 — расчёт установок (прицел, уровень, угломер, скачок,
+   время, Убюлл, Ку, Пс, Шу). ВАЖНО: значения в TS_D30 — ЗАГЛУШКИ.
+   Впишите по своему ТС №145 для каждого заряда: прицел, время полёта, Хтыс,
+   поправку угла прицеливания на угол места, Убюлл, Хт/Хн/Хw/dZw, деривацию. ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+if(window.__p66)return;window.__p66=true;
+
+var R2M=6000/(2*Math.PI),CIRC=6000;
+
+/* rows: [Д, Прицел, Время(с), Хтыс, dAe(угол места), Убюлл,
+          Хт(10°T), Хн(10мм), Хw(10м/с прод.), dZw(10м/с боков.), деривация] */
+var TS_D30={
+  sample:true,
+  charges:{
+    polnyj:{name:'полный',rows:[
+      [8000,169,30,14,12,1600,21,5.4,12,2.5,20],
+      [9000,196,34,16,15,1600,22,5.6,13,2.6,24]
+    ]}, /* ← ПРИМЕРЫ, заменить! */
+    umen:{name:'уменьшенный',rows:[]},
+    p1:{name:'первый плато',rows:[]},
+    p2:{name:'второй плато',rows:[]},
+    p3:{name:'третий плато',rows:[]},
+    p4:{name:'четвёртый плато',rows:[]}
+  }
+};
+
+function tsRow(ch,D){
+  var r=ch.rows;
+  if(!r||r.length<2)return null;
+  if(D<r[0][0]||D>r[r.length-1][0])return null;
+  var i=0;while(i<r.length-2&&r[i+1][0]<D)i++;
+  var a=r[i],b=r[i+1],k=(D-a[0])/(b[0]-a[0]);
+  var out={};
+  ['D','P','t','Hts','dAe','Ub','Xt','Xn','Xw','dZw','deriv'].forEach(function(key,j){
+    out[key]=a[j+1]+k*(b[j+1]-a[j+1]);
+  });
+  return out;
+}
+/* угол: «27-45», «2745», «27.45», «-0-12» → тысячные */
+function du(s){
+  if(s==null)return NaN;
+  var t=String(s).trim().replace('−','-').replace(/[\u00A0\u202F\s]/g,'').replace(',','.');
+  if(t==='')return NaN;
+  var m=t.match(/^([+-]?)(\d{1,2})[-.](\d{1,3})$/);
+  if(m)return(m[1]==='-'?-1:1)*(parseInt(m[2],10)*100+parseInt(m[3],10));
+  var p=parseFloat(t);
+  return isNaN(p)?NaN:Math.round(p);
+}
+function norm(u){return((Math.round(u)%CIRC)+CIRC)%CIRC;}
+function dov(a,b){var d=Math.round(a)-Math.round(b);if(d>3000)d-=CIRC;if(d<-3000)d+=CIRC;return d;}
+function dirA(x1,y1,x2,y2){return norm(Math.atan2(y2-y1,x2-x1)*R2M);}
+function fmt(u,signed){
+  u=Math.round(u);var s='';
+  if(u<0){if(signed){s='−';u=-u;}else u=norm(u);}
+  return s+Math.floor(u/100)+'-'+String(u%100).padStart(2,'0');
+}
+function fmtS(u){return u>0?'+'+fmt(u):fmt(u,true);}
+
+function solveArt(v){
+  var Xop=num(v.opX),Yop=num(v.opY),hop=num(v.opH);
+  var Xkn=num(v.knpX),Ykn=num(v.knpY);
+  var Xc=num(v.celX),Yc=num(v.celY),hc=num(v.celH);
+  if(!isFinite(Xop)||!isFinite(Yop)||!isFinite(Xc)||!isFinite(Yc))
+    return{err:'Заполните X и Y ОП и цели (кнопка 📌 — вставка из закладок).'};
+  var Dtopo=Math.round(Math.hypot(Xc-Xop,Yc-Yop));
+  if(Dtopo<1)return{err:'ОП и цель совпадают.'};
+  var aON=du(v.artON);
+  if(isNaN(aON))return{err:'Введите дир. угол ОН, например 45-00.'};
+  aON=norm(aON);
+  var aT=dirA(Xop,Yop,Xc,Yc);
+  var dovT=dov(aT,aON);
+  var eps=0;
+  if(isFinite(hop)&&isFinite(hc))eps=Math.round(Math.atan2(hc-hop,Dtopo)*R2M);
+  var ch=TS_D30.charges[v.artCharge||'polnyj'];
+  var row=tsRow(ch,Dtopo);
+  if(!row)return{err:(ch.rows.length
+    ?'Дальность '+Dtopo+' м вне пределов заряда «'+ch.name+'» — смените заряд.'
+    :'Таблица заряда «'+ch.name+'» не заполнена — впишите данные ТС в блок «Патч 66».')};
+  /* --- метео --- */
+  var dDmet=0,dZmet=0,parts=[];
+  var t=num(v.artT),pA=num(v.artP),hA=num(v.artHams),W=num(v.artW),aw=du(v.artWdir);
+  if(isFinite(W)&&isFinite(aw)){
+    var dA=(norm(aw+3000)-norm(aON+dovT))*2*Math.PI/CIRC;
+    var Wlong=W*Math.cos(dA),Wside=W*Math.sin(dA);
+    if(row.Xw)dDmet+=0.1*row.Xw*(-Wlong)/10;   /* продольный: +попутный */
+    if(row.dZw)dZmet+=0.1*row.dZw*Wside/10;    /* знак dZw сверить с ТС */
+    parts.push('ветер '+(Wlong>=0?'попутный':'встречный')+' '+Math.abs(Wlong).toFixed(1)+
+               ' м/с, боковой '+Math.abs(Wside).toFixed(1)+' м/с');
+  }
+  if(isFinite(t)&&isFinite(pA)&&isFinite(hA)){
+    var No=pA+(hA-hop)/10;
+    if(row.Xt)dDmet+=0.1*row.Xt*t/10;
+    if(row.Xn)dDmet+=0.1*row.Xn*No/10;
+    parts.push('Но '+(No>=0?'+':'')+No.toFixed(1)+' мм, ΔТ '+t+'°');
+  }
+  dDmet=Math.round(dDmet);dZmet=Math.round(dZmet);
+  var Di=Dtopo+dDmet;
+  var row2=tsRow(ch,Di)||row;
+  var dZsum=Math.round(-row2.deriv+dZmet);
+  var aI=norm(aT+dZsum);
+  var pricel=Math.round(row2.P+(Math.abs(eps)<=150?0.05*eps:row2.dAe*eps/100));
+  var urov=3000+eps;
+  var ugom=norm(3000+dov(aI,aON));
+  var Gc=num(v.artGc);
+  var skal=(Gc>0&&row2.Hts>0)?Math.max(1,Math.ceil((Gc/3)/row2.Hts)):null;
+  /* --- Ку, Пс, Шу --- */
+  var Ku=null,Ps=null,Shu=null,degen=false;
+  if(isFinite(Xkn)&&isFinite(Ykn)){
+    var B=Math.round(Math.hypot(Xkn-Xop,Ykn-Yop));
+    var Dk=Math.round(Math.hypot(Xkn-Xc,Ykn-Yc));
+    Ku=Math.round(Dk/Dtopo*10)/10;
+    var aC=dirA(Xkn,Ykn,Xc,Yc),aO=dirA(Xkn,Ykn,Xop,Yop);
+    Ps=Math.round(1000*B*Math.sin((aC-aO)*2*Math.PI/CIRC)/Dtopo);
+    Shu=Math.round(Math.abs(Ps)*100/Dtopo);
+    degen=Math.abs(Ps)>=500;
+  }
+  var cmd='Шкала тысячных. Прицел '+pricel+'. Уровень '+fmt(urov)+
+          '. Угломер '+fmt(ugom)+'. Осколочным.';
+  var txt='Д-30 ('+ch.name+' заряд):\nКОМАНДА: '+cmd+'\n\n'
+    +'Прицел: '+pricel+'   Уровень: '+fmt(urov)+'   Угломер: '+fmt(ugom)+'\n'
+    +(skal!=null?'Скачок: '+skal+'   ':'')+'Время полёта: '+Math.round(row2.t)+' с   Убюлл: '+Math.round(row2.Ub/100)*100+' м\n\n'
+    +'Дт: '+Dtopo+' м   Ди: '+Di+' м   Дов.топо: '+fmtS(dovT)+'\n'
+    +'Дир.угол топо: '+fmt(aT)+'   исчисленный: '+fmt(aI)+'\n'
+    +'Уг.места: '+fmtS(eps)+'   Ку: '+(Ku==null?'—':Ku)+
+    '   Пс: '+(Ps==null?'—':fmtS(Ps))+'   Шу: '+(Shu==null?'—':fmt(Shu))+'\n'
+    +(parts.length?'Метео: '+parts.join('; ')+'   ΔХмет: '+fmtS(dDmet)+' м   ΔZмет: '+fmtS(dZmet)+'\n':'')
+    +(TS_D30.sample?'\n⚠ Внимание: таблица стрельбы — ЗАГЛУШКА. Впишите данные своего ТС №145 в блок «Патч 66» файла.\n':'')
+    +(degen?'\n⚠ Пс 5-00 и больше — корректуры по Ку/Шу ненадёжны, считайте по полной схеме.\n':'');
+  return{ok:true,html:txt,voice:cmd};
+}
+
+/* --- регистрация задачи --- */
+TASKS.art={name:'Д-30 установки',
+  desc:'Полная подготовка стрельбы: прицел, уровень, угломер, скачок, время полёта, Убюлл, Ку, Пс, Шу.'};
+SOLVE.art=solveArt;
+
+/* --- форма задачи (обёртка renderTask) --- */
+var origRT=window.renderTask;
+window.renderTask=function(){
+  if(typeof origRT==='function')origRT.apply(this,arguments);
+  if(curTask!=='art')return;
+  var V=curVals||{},h='';
+  h+=ptGroup('op','ОП — огневая позиция');
+  h+=numField('opH','Отметка ОП (м)',V.opH);
+  h+=ptGroup('knp','КНП');
+  h+=numField('knpH','Отметка КНП (м)',V.knpH);
+  h+=ptGroup('cel','Цель');
+  h+=numField('celH','Отметка цели (м)',V.celH);
+  h+=numField('artON','Дир. угол ОН (например 45-00)',V.artON);
+  h+=selField('artCharge','Заряд',[['polnyj','Полный'],['umen','Уменьшенный'],
+    ['p1','Первый плато'],['p2','Второй плато'],['p3','Третий плато'],['p4','Четвёртый плато']],V.artCharge||'polnyj');
+  h+='<div class="hint">Метеосредний: температура, отклонение давления (со знаком), ветер.</div>';
+  h+=numField('artT','Температура воздуха (°C)',V.artT);
+  h+=numField('artP','Отклонение давления на АМС (мм рт.ст., со знаком)',V.artP);
+  h+=numField('artHams','Высота АМС (м)',V.artHams);
+  h+=numField('artW','Скорость ветра (м/с)',V.artW);
+  h+=numField('artWdir','Откуда дует — дир. угол (например 30-00)',V.artWdir);
+  h+=numField('artGc','Глубина цели Гц (м)',V.artGc);
+  var tf=document.getElementById('taskForm');
+  tf.insertAdjacentHTML('beforeend',h);
+  tf.querySelectorAll('input,select').forEach(function(el){
+    el.addEventListener('input',function(){curVals[el.id]=el.value;LS.set('vals_'+curTask,curVals);});
+  });
+  document.querySelectorAll('#taskForm [data-pickpt]').forEach(function(el){
+    el.onclick=function(){openPicker(el.dataset.pickpt);};
+  });
+  fieldSeq=[{id:'opX',t:'n'},{id:'opY',t:'n'},{id:'opH',t:'n'},
+            {id:'knpX',t:'n'},{id:'knpY',t:'n'},{id:'knpH',t:'n'},
+            {id:'celX',t:'n'},{id:'celY',t:'n'},{id:'celH',t:'n'},
+            {id:'artON',t:'a'},{id:'artT',t:'n'},{id:'artP',t:'n'},{id:'artHams',t:'n'},
+            {id:'artW',t:'n'},{id:'artWdir',t:'a'},{id:'artGc',t:'n'}];
+  if(typeof addPtButtons==='function')addPtButtons();
+};
+
+/* --- подписи полей для голосового ввода --- */
+var LB={opX:'икс опа',opY:'игрек опа',opH:'отметка опа',
+  knpX:'икс КНП',knpY:'игрек КНП',knpH:'отметка КНП',
+  celX:'икс цели',celY:'игрек цели',celH:'отметка цели',
+  artON:'дирекционный угол основного направления',artT:'температура',
+  artP:'отклонение давления',artHams:'высота амс',artW:'скорость ветра',
+  artWdir:'дирекционный угол ветра',artGc:'глубина цели'};
+if(typeof window.fieldLabel==='function'){
+  var _fl=window.fieldLabel;
+  window.fieldLabel=function(f){
+    if(f&&LB[f.id])return LB[f.id];
+    return _fl.apply(this,arguments);
+  };
+}
+
+/* --- голосовая команда «подготовка» / «стрельба» --- */
+var _hT=window.handleTranscript;
+window.handleTranscript=function(text){
+  try{
+    var s=String(text||'').toLowerCase().replace(/ё/g,'е').trim();
+    if(/(^|\s)(подготовк[ауеи]|установк[ауеи]|стрельб[ауеи]|дэ тридцать)/.test(s)
+       &&!/треугольник|задач|тест/.test(s)){
+      curTask='art';curVals=LS.get('vals_art',{});LS.set('curTask',curTask);
+      showTab('tasks');renderTask();
+      var vc=document.getElementById('voiceCmd');if(vc)vc.textContent=TASKS.art.name;
+      speak('Задача: Д-30 установки. Говорите значения по порядку. Первое поле: '+
+            (fieldSeq.length?fieldLabel(fieldSeq[0]):'икс ОПа')+'.');
+      return;
+    }
+  }catch(e){}
+  return _hT.apply(this,arguments);
+};
+
+/* --- перерисовать список задач, чтобы появился чип --- */
+try{renderTask();}catch(e){}
+})();
+</script>
 
 </body>
 </html>
