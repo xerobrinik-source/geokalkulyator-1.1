@@ -3553,16 +3553,15 @@ if(typeof window.speakSolution==='function'&&!window.speakSolution.__p61){
 })();
 </script>
 <script>
-/* ===== Патч 62: единая озвучка.
-Перехватывает саму функцию speak: любой текст перед произнесением
-проходит то же преобразование, что и экран (минус — перенос в зону
-привязки, сокращённые координаты, целые метры).
-Действует на все пути: расчёт, «повтори», кнопка «Повторить ответ» ===== */
+/* ===== Патч 63: озвучка на уровне синтезатора + один блок привязки.
+Речь перехватывается там, куда сходятся все пути: speechSynthesis.speak
+и андроид-мост. Дубли блока «Привязка сетки» удаляются, ставится один ===== */
 (function(){
 'use strict';
 if(typeof hasDoc==='undefined'||!hasDoc)return;
-if(window.__p62)return;window.__p62=true;
+if(window.__p63)return;window.__p63=true;
 
+/* --- преобразование текста для речи (то же правило, что на экране) --- */
 function refPt(){
   if(typeof myPos!=='undefined'&&myPos&&myPos.sk)return{X:myPos.sk.X,Y:myPos.sk.Y};
   try{var a=LS.get('anchorPos',null);if(a&&isFinite(a.X)&&isFinite(a.Y))return a;}catch(e){}
@@ -3577,62 +3576,125 @@ function parseNum(s){
   return isNaN(v)?null:(neg?-v:v);
 }
 function blockFor(ax,r){var ref=ax==='X'?r.X:r.Y;return ref-(ref%100000);}
-
 function voicePass(v){
   if(!v)return v;
+  var s=String(v);
+  /* правим только строки с метками координат — остальную речь не трогаем */
+  if(!/[ХхX]\s*[₂2]?|[УуY]\s*[₂2]?/.test(s))return s;
   var r=refPt();
   if(r){
-    v=v.replace(/([ХхX]\s*[₂2]?\D{0,3})([−-]?[\d\u00A0\u202F ]+(?:[.,]\d+)?)/g,function(m,lab,num){
+    s=s.replace(/([ХхX]\s*[₂2]?\D{0,3})([−-]?[\d\u00A0\u202F ]+(?:[.,]\d+)?)/g,function(m,lab,num){
       var x=parseNum(num);if(x==null)return m;
       if(Math.abs(x)<1e6)x=Math.round(blockFor('X',r)+x);
       return lab+String(Math.round(x)%100000);
     });
-    v=v.replace(/([УуY]\s*[₂2]?\D{0,3})([−-]?[\d\u00A0\u202F ]+(?:[.,]\d+)?)/g,function(m,lab,num){
+    s=s.replace(/([УуY]\s*[₂2]?\D{0,3})([−-]?[\d\u00A0\u202F ]+(?:[.,]\d+)?)/g,function(m,lab,num){
       var y=parseNum(num);if(y==null)return m;
       if(Math.abs(y)<1e6)y=Math.round(blockFor('Y',r)+y);
       return lab+String(Math.round(y)%100000);
     });
   }else{
-    /* привязки нет: хотя бы не диктуем минус и дроби */
-    v=v.replace(/([−-])([\d\u00A0\u202F ]+(?:[.,]\d+)?)/g,function(m,sign,num){
-      var n=parseNum(sign+num);
-      return n==null?m:String(Math.abs(Math.round(n)));
+    /* привязки нет: хотя бы не диктуем минус у координат */
+    s=s.replace(/([ХхX]\s*[₂2]?\D{0,3})([−-][\d\u00A0\u202F ]+(?:[.,]\d+)?)/g,function(m,lab,num){
+      var x=parseNum(num);return x==null?m:lab+String(Math.abs(Math.round(x)));
+    });
+    s=s.replace(/([УуY]\s*[₂2]?\D{0,3})([−-][\d\u00A0\u202F ]+(?:[.,]\d+)?)/g,function(m,lab,num){
+      var y=parseNum(num);return y==null?m:lab+String(Math.abs(Math.round(y)));
     });
   }
-  return v;
+  return s;
 }
 
-/* оборачиваем speak, как только он появится; попытки до 20 секунд */
-var tries=0;
-function boot(){
-  if(typeof window.speak==='function'&&!window.speak.__p62){
-    var orig=window.speak;
-    var wrapped=function(text){
+/* --- перехват синтезатора: срабатывает для любого пути озвучки --- */
+try{
+  if('speechSynthesis' in window){
+    var ss=window.speechSynthesis;
+    var origSpeak=ss.speak.bind(ss);
+    ss.speak=function(u){
       try{
-        if(typeof text==='string')text=voicePass(text);
-        else if(text&&typeof text.text==='string')text.text=voicePass(text.text);
+        if(u&&typeof u==='object'&&typeof u.text==='string')u.text=voicePass(u.text);
+        else if(typeof u==='string')u=voicePass(u);
       }catch(e){}
-      return orig.apply(this,arguments);
+      return origSpeak(u);
     };
-    wrapped.__p62=true;
-    window.speak=wrapped;
-    return true;
   }
-  if(++tries<40)setTimeout(boot,500);
+}catch(e){}
+/* андроид-мосты: ищем объекты с методом speak и оборачиваем их тоже */
+function wrapBridges(){
+  try{
+    for(var k in window){
+      try{
+        var o=window[k];
+        if(o&&typeof o==='object'&&typeof o.speak==='function'&&!o.speak.__p63&&k!=='speechSynthesis'){
+          (function(obj){
+            var og=obj.speak.bind(obj);
+            obj.speak=function(t){
+              try{if(typeof t==='string')t=voicePass(t);}catch(e){}
+              return og(t);
+            };
+            obj.speak.__p63=true;
+          })(o);
+        }
+      }catch(e){}
+    }
+  }catch(e){}
 }
-boot();
+[300,1500,5000,15000].forEach(function(d){setTimeout(wrapBridges,d);});
 
-/* и озвучка решения — тоже через ту же обработку */
-if(typeof window.speakSolution==='function'&&!window.speakSolution.__p62){
-  var ns=function(res){
-    if(!res){speak('Ответа ещё нет');return;}
-    setTimeout(function(){
-      var v=(typeof curResult!=='undefined'&&curResult&&curResult.voice)?curResult.voice:(res.voice||'');
-      if(v)speak('Решение готово. '+v); /* speak уже переоформит строку */
-    },150);
-  };
-  ns.__p62=true;window.speakSolution=ns;
+/* --- один блок привязки: снести все старые, создать новый --- */
+function killAnchorBlocks(){
+  try{
+    var card=document.getElementById('coordsCard');
+    card=card?card.closest('.card'):null;
+    if(card){
+      Array.prototype.slice.call(card.children).forEach(function(ch){
+        if(ch.querySelector&&(ch.querySelector('#anchorX')||ch.querySelector('#anchorSave')))ch.remove();
+      });
+    }
+    /* страховка: блоки вне карточки координат тоже сносим */
+    Array.prototype.slice.call(document.querySelectorAll('#anchorX')).forEach(function(inp){
+      if(card&&card.contains(inp))return;
+      var w=inp;
+      for(var i=0;i<6&&w.parentElement;i++){
+        w=w.parentElement;
+        if(/Привязка сетки/.test(w.textContent||''))break;
+      }
+      if(w&&w.parentElement&&/Привязка сетки/.test(w.textContent||''))w.remove();
+    });
+  }catch(e){}
 }
+function setup(){
+  try{
+    var card=document.getElementById('coordsCard');
+    card=card?card.closest('.card'):null;
+    if(!card)return false;
+    killAnchorBlocks();
+    if(document.getElementById('anchorSave'))return true;
+    var wrap=document.createElement('div');
+    wrap.innerHTML='<div class="hint">Привязка сетки (если GPS не ловит): полные X и Y вашей зоны.</div>'
+      +'<div class="row"><div class="f"><input id="anchorX" inputmode="numeric" placeholder="X, напр. 5232209"></div>'
+      +'<div class="f"><input id="anchorY" inputmode="numeric" placeholder="Y, напр. 6654611"></div></div>'
+      +'<button class="btn sec" id="anchorSave">Сохранить привязку сетки</button>';
+    card.appendChild(wrap);
+    var ex=document.getElementById('anchorX'),ey=document.getElementById('anchorY');
+    var lp=LS.get('lastRef',null);
+    if(lp&&ex.value===''&&ey.value===''){
+      ex.value=String(Math.round(lp.X));ey.value=String(Math.round(lp.Y));
+    }
+    document.getElementById('anchorSave').onclick=function(){
+      var x=parseFloat(String(ex.value).replace(',','.').replace(/[\u00A0\u202F ]/g,''));
+      var y=parseFloat(String(ey.value).replace(',','.').replace(/[\u00A0\u202F ]/g,''));
+      if(!isFinite(x)||!isFinite(y)||x<100000||x>9999999||y<1000000||y>9999999){
+        try{speak('Введите полные координаты привязки');}catch(e){}
+        return;
+      }
+      LS.set('anchorPos',{X:x,Y:y});LS.set('lastRef',{X:x,Y:y});
+      try{speak('Привязка сетки сохранена');}catch(e){}
+    };
+    return true;
+  }catch(e){return false;}
+}
+if(!setup()){var n=0;(function b(){if(setup())return;if(++n<40)setTimeout(b,500);})();}
 })();
 </script>
 
