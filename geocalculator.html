@@ -3552,6 +3552,89 @@ if(typeof window.speakSolution==='function'&&!window.speakSolution.__p61){
 }
 })();
 </script>
+<script>
+/* ===== Патч 62: единая озвучка.
+Перехватывает саму функцию speak: любой текст перед произнесением
+проходит то же преобразование, что и экран (минус — перенос в зону
+привязки, сокращённые координаты, целые метры).
+Действует на все пути: расчёт, «повтори», кнопка «Повторить ответ» ===== */
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+if(window.__p62)return;window.__p62=true;
+
+function refPt(){
+  if(typeof myPos!=='undefined'&&myPos&&myPos.sk)return{X:myPos.sk.X,Y:myPos.sk.Y};
+  try{var a=LS.get('anchorPos',null);if(a&&isFinite(a.X)&&isFinite(a.Y))return a;}catch(e){}
+  try{var l=LS.get('lastRef',null);if(l&&isFinite(l.X)&&isFinite(l.Y))return l;}catch(e){}
+  return null;
+}
+function parseNum(s){
+  var t=String(s).replace(/[\u00A0\u202F ]/g,'');
+  var neg=/^[−-]/.test(t);t=t.replace(/^[−-]/,'');
+  if(!/^\d+(?:[.,]\d+)?$/.test(t))return null;
+  var v=parseFloat(t.replace(',','.'));
+  return isNaN(v)?null:(neg?-v:v);
+}
+function blockFor(ax,r){var ref=ax==='X'?r.X:r.Y;return ref-(ref%100000);}
+
+function voicePass(v){
+  if(!v)return v;
+  var r=refPt();
+  if(r){
+    v=v.replace(/([ХхX]\s*[₂2]?\D{0,3})([−-]?[\d\u00A0\u202F ]+(?:[.,]\d+)?)/g,function(m,lab,num){
+      var x=parseNum(num);if(x==null)return m;
+      if(Math.abs(x)<1e6)x=Math.round(blockFor('X',r)+x);
+      return lab+String(Math.round(x)%100000);
+    });
+    v=v.replace(/([УуY]\s*[₂2]?\D{0,3})([−-]?[\d\u00A0\u202F ]+(?:[.,]\d+)?)/g,function(m,lab,num){
+      var y=parseNum(num);if(y==null)return m;
+      if(Math.abs(y)<1e6)y=Math.round(blockFor('Y',r)+y);
+      return lab+String(Math.round(y)%100000);
+    });
+  }else{
+    /* привязки нет: хотя бы не диктуем минус и дроби */
+    v=v.replace(/([−-])([\d\u00A0\u202F ]+(?:[.,]\d+)?)/g,function(m,sign,num){
+      var n=parseNum(sign+num);
+      return n==null?m:String(Math.abs(Math.round(n)));
+    });
+  }
+  return v;
+}
+
+/* оборачиваем speak, как только он появится; попытки до 20 секунд */
+var tries=0;
+function boot(){
+  if(typeof window.speak==='function'&&!window.speak.__p62){
+    var orig=window.speak;
+    var wrapped=function(text){
+      try{
+        if(typeof text==='string')text=voicePass(text);
+        else if(text&&typeof text.text==='string')text.text=voicePass(text.text);
+      }catch(e){}
+      return orig.apply(this,arguments);
+    };
+    wrapped.__p62=true;
+    window.speak=wrapped;
+    return true;
+  }
+  if(++tries<40)setTimeout(boot,500);
+}
+boot();
+
+/* и озвучка решения — тоже через ту же обработку */
+if(typeof window.speakSolution==='function'&&!window.speakSolution.__p62){
+  var ns=function(res){
+    if(!res){speak('Ответа ещё нет');return;}
+    setTimeout(function(){
+      var v=(typeof curResult!=='undefined'&&curResult&&curResult.voice)?curResult.voice:(res.voice||'');
+      if(v)speak('Решение готово. '+v); /* speak уже переоформит строку */
+    },150);
+  };
+  ns.__p62=true;window.speakSolution=ns;
+}
+})();
+</script>
 
 </body>
 </html>
