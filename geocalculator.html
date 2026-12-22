@@ -170,7 +170,7 @@ setInterval(scan,2000);scan();
 })();
 </script>
 <header><b>ГеоКалькулятор</b>
-<div class="hbtns"><button class="chip" id="coordBtn" title="Мои координаты">📍</button><button class="chip" id="themeBtn" title="Тема">🌓</button></div>
+<div class="hbtns"><button class="chip" id="moreBtn" title="Ещё">⚙️</button><button class="chip" id="coordBtn" title="Мои координаты">📍</button><button class="chip" id="themeBtn" title="Тема">🌓</button></div>
 </header>
 <div id="coordsBar" class="hidden"></div>
 <main>
@@ -211,7 +211,16 @@ setInterval(scan,2000);scan();
       <div id="testSaveActions"></div>
     </div>
   </section>
-  <section id="tab-journal" class="tab">
+  <section id="tab-inst" class="tab">
+    <div class="card center">
+      <button class="instbtn" data-win="knp">КНП</button>
+      <button class="instbtn" data-win="art">Огневые средства</button>
+      <button class="instbtn" data-win="op">ОП</button>
+      <button class="instbtn" data-win="meteo">Метео</button>
+      <div class="hint">Данные отсюда подставляются в задачу «Д-30 установки» — ОП и ОН, КНП, комплект и заряд, метео.</div>
+    </div>
+  </section>
+<section id="tab-journal" class="tab">
     <div class="card"><h3>📒 Журнал расчётов</h3><div id="journalList"></div>
       <button class="btn sec" id="clearBtn">Очистить весь журнал</button></div>
   </section>
@@ -241,8 +250,8 @@ setInterval(scan,2000);scan();
 <nav>
   <button data-tab="voice"><span class="ic">🎤</span>Голос</button>
   <button data-tab="tasks"><span class="ic">📐</span>Задачи</button>
+  <button data-tab="inst"><span class="ic">🎯</span>Установки</button>
   <button data-tab="journal"><span class="ic">📒</span>Журнал</button>
-  <button data-tab="more"><span class="ic">⚙️</span>Ещё</button>
 </nav>
 <div id="picker" class="overlay hidden"><div class="sheet" id="pickerBody"></div></div>
 <script>
@@ -5065,6 +5074,727 @@ window.handleTranscript=function(text){
 /* --- перерисовать список задач, чтобы появились чипы --- */
 try{renderTask();}catch(e){}
 })();
+</script>
+<script>
+
+(function(){
+'use strict';
+if(typeof hasDoc==='undefined'||!hasDoc)return;
+if(window.__p68)return;window.__p68=true;
+var TS=(typeof TS_D30!=='undefined')?TS_D30:(window.TS_D30||null);
+if(!TS||!TS.razdel3_4)return;
+var R34=TS.razdel3_4;
+var R2M=6000/(2*Math.PI),CIRC=6000;
+
+/* ---------- вспомогательные ---------- */
+var RAZD=['P','h','L','Vrd','Vrv','vb','dXp','dYp','dNw','dNh','dNhh','dNt','dNVo','a','Vp','Tp','Ys','Ybyull','Dud'];
+var DIR13=['P','t','Htys','Zderiv','dZw','dXw','dXH','dXT','dXVo','dXTz','Vc','ugol'];
+var FMT={
+  of462_rgm2:['P','t','Hts','dAe','Ub','Xt','Xn','Xw','dZw','deriv'],
+  of462_v90: ['P','N','Vrd','Vrv','vb','Tc','dXp','dYp','dNw','dNh','dNhh','dNt','dNVo'],
+  of462_ar5: ['P','Vrd','Vrv','vb','Dbz','znak'],
+  of7_ar30:  ['P','Vrd','Vrv','vb','Dbz','znak'],
+  zsh1_dtm75:RAZD,s463_t7:RAZD,s4_t90:RAZD,a1_t7:RAZD,
+  bp1_sp:DIR13,bk6_poln:DIR13,bk13_poln:DIR13
+};
+var CH_RU={polnyj:'полный',umen:'уменьшенный',p1:'первый',p2:'второй',p3:'третий',p4:'четвёртый'};
+var Z34={polnyj:'polnyj',umen:'umenshennyj',p1:'pervyj',p2:'vtoroj',p3:'tretij',p4:'chetvertyj'};
+var CYR=[['OF-462Zh','ОФ-462Ж'],['OF-462','ОФ-462'],['OF24','ОФ-24'],['OF56','ОФ-56'],
+ ['OF7','ОФ-7'],['OF8','ОФ-8'],['RGM-2','РГМ-2'],['V-90','В-90'],['AR-30','АР-30'],['AR-5','АР-5'],
+ ['ZSh1','ЗШ1'],['DTM-75','ДТМ-75'],['S-463Zh','С-463Ж'],['S-463','С-463'],['S4Zh','С-4Ж'],
+ ['S4','С-4'],['A1ZHD','А1ЖД'],['A1D','А1Д'],['T-90','Т-90'],['T-7','Т-7'],['A1','А1'],
+ ['D4','Д-4'],['BP1','БП1'],['BK13','БК13'],['BK6','БК6']];
+function cyr(s){
+  var t=String(s||'');
+  CYR.forEach(function(p){t=t.split(p[0]).join(p[1]);});
+  return t.replace(/[A-Za-z]/g,function(ch){
+    var L={A:'А',B:'В',D:'Д',F:'Ф',K:'К',M:'М',N:'Н',O:'О',P:'П',R:'Р',S:'С',T:'Т',V:'В',X:'Х',Z:'З',
+      a:'а',b:'б',d:'д',e:'е',f:'ф',k:'к',m:'м',n:'н',o:'о',p:'п',r:'р',s:'с',t:'т',v:'в',y:'й',z:'з'};
+    return L[ch]||ch;
+  });
+}
+function esc2(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function tsRowF(ch,D,names){
+  var r=ch.rows;if(!r||r.length<2)return null;
+  if(D<r[0][0]||D>r[r.length-1][0])return null;
+  var i=0;while(i<r.length-2&&r[i+1][0]<D)i++;
+  var a=r[i],b=r[i+1],k=(D-a[0])/(b[0]-a[0]),o={D:D};
+  for(var j=0;j<names.length;j++)o[names[j]]=a[j+1]+k*(b[j+1]-a[j+1]);
+  return o;
+}
+function du(s){
+  if(s==null)return NaN;
+  var t=String(s).trim().replace('−','-').replace(/[\u00A0\u202F\s]/g,'').replace(',','.');
+  if(t==='')return NaN;
+  var m=t.match(/^([+-]?)(\d{1,2})[-.](\d{1,3})$/);
+  if(m)return(m[1]==='-'?-1:1)*(parseInt(m[2],10)*100+parseInt(m[3],10));
+  var p=parseFloat(t);return isNaN(p)?NaN:Math.round(p);
+}
+function norm(u){return((Math.round(u)%CIRC)+CIRC)%CIRC;}
+function dov(a,b){var d=Math.round(a)-Math.round(b);if(d>3000)d-=CIRC;if(d<-3000)d+=CIRC;return d;}
+function dirA(x1,y1,x2,y2){return norm(Math.atan2(y2-y1,x2-x1)*R2M);}
+function fmt(u,signed){
+  u=Math.round(u);var s='';
+  if(u<0){if(signed){s='−';u=-u;}else u=norm(u);}
+  return s+Math.floor(u/100)+'-'+String(u%100).padStart(2,'0');
+}
+function fmtS(u){return u>0?'+'+fmt(u):fmt(u,true);}
+function fmtP(x){return (Math.round(x*10)/10).toFixed(1).replace('.',',');}
+function ruCharge(k){return CH_RU[k]||k;}
+function chargeKeys(fam){
+  var o=[],ch=TS[fam]&&TS[fam].charges||{};
+  Object.keys(ch).forEach(function(k){var r=ch[k].rows;if(r&&r.length>1)o.push(k);});
+  return o;
+}
+var AMMO=[
+ {n:'ОФ-462(Ж)',vzr:['РГМ-2(М)','В-90','АР-5'],fam:['of462_rgm2','of462_v90','of462_ar5']},
+ {n:'ОФ-7(ОФ-8)',vzr:['АР-30'],fam:['of7_ar30']},
+ {n:'ЗШ1',vzr:['ДТМ-75'],fam:['zsh1_dtm75']},
+ {n:'С-463(Ж)',vzr:['Т-7'],fam:['s463_t7']},
+ {n:'С-4',vzr:['Т-90'],fam:['s4_t90']},
+ {n:'А1',vzr:['Т-7'],fam:['a1_t7']}];
+var TRAJ=['НАСТИЛЬНАЯ','НАВЕСНАЯ'];
+var ZNAKI=['Н','П','У'];
+var ORI=['неопр','1','2','3','4'];
+
+/* ---------- стиль: планшет Ц-102 + окна установок ---------- */
+var st=document.createElement('style');
+st.textContent=[
+ '.tsbox{background:#000;border-radius:10px;padding:8px 8px 10px;margin-top:6px;overflow-x:auto}',
+ '.tstab{width:100%;border-collapse:collapse;background:#000;color:#fff;border:2px solid #fff;font-size:15px;line-height:1.35}',
+ '.tstab td,.tstab th{border:1px solid #fff;padding:5px 10px;text-align:left}',
+ '.tstab td.tsv{text-align:right;font-weight:700;white-space:nowrap}',
+ '.tstab th{font-weight:700;padding:8px 6px;text-align:center}',
+ '.tstile{display:inline-block;background:#fff;color:#000;font-weight:800;padding:3px 16px;border-radius:3px;white-space:nowrap}',
+ 'tr.tspos td{background:#00E5FF;color:#000;font-weight:800}',
+ 'th.tssec{font-weight:400;text-align:center}',
+ '.tscoords{color:#fff;text-align:center;font-weight:700;margin-top:8px;font-size:15px}',
+ '.tsnotes{color:#ffd54a;font-size:13px;margin-top:6px;text-align:center}',
+ '.instbtn{display:block;width:82%;max-width:360px;margin:10px auto;padding:14px;border:0;border-radius:10px;background:#1d1d1f;color:#fff;font-size:19px;font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.5)}',
+ '.instwin{position:fixed;inset:0;background:#0b0d10;z-index:1000;overflow-y:auto;color:#eee;font-size:17px;-webkit-overflow-scrolling:touch}',
+ '.instwin.hidden{display:none}',
+ '.insthead{position:sticky;top:0;background:#000;padding:14px 16px;font-size:22px;color:#fff;font-weight:700;border-bottom:2px solid #2aa;z-index:2}',
+ '.instclose{float:right;background:none;border:0;color:#2aa;font-size:22px}',
+ '.instbody{padding:16px 10px 40px}',
+ '.irow{display:flex;align-items:center;gap:10px;margin:13px 0}',
+ '.ilab{flex:0 0 44%;text-align:right;font-size:17px;color:#ddd}',
+ '.ictl{flex:1 1 52%}',
+ '.ibtn{display:block;width:100%;background:#23262b;border:1px solid #454a52;color:#fff;padding:11px;border-radius:6px;font-size:17px;text-align:center}',
+ '.iinp{width:100%;background:#15171b;border:0;border-bottom:1px solid #5a626d;color:#fff;padding:9px 4px;font-size:17px}',
+ '.glab{color:#39e75f;font-weight:600}.ylab{color:#ffd600;font-weight:600}',
+ '.icenter{text-align:center;color:#cfd6de;font-size:15px;margin:10px 0;line-height:1.4}',
+ '.itool{display:block;margin:16px auto;width:64%;max-width:320px;background:#23262b;border:1px solid #454a52;color:#fff;padding:12px;border-radius:8px;font-size:18px}',
+ '.irad{color:#eee;margin-right:14px;font-size:15px}',
+ '#instToast{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);background:#d3d3d3;color:#111;padding:12px 22px;border-radius:26px;font-size:16px;z-index:1100;display:none}',
+ '#instToast.on{display:block}'
+].join('\n');
+document.head.appendChild(st);
+
+/* ---------- вид планшета ---------- */
+function tsView(o){
+  var h='<table class="tstab"><tr><th colspan="2"><span class="tstile">'+esc2(o.title)+'</span></th></tr>';
+  if(o.pos)h+='<tr class="tspos"><td>'+esc2(o.pos[0])+'</td><td class="tsv">'+esc2(o.pos[1])+'</td></tr>';
+  if(o.sub)h+='<tr><th colspan="2"><span class="tstile">'+esc2(o.sub)+'</span></th></tr>';
+  (o.rows||[]).forEach(function(r){
+    if(r.sec)h+='<tr><th colspan="2" class="tssec">'+esc2(r.sec)+'</th></tr>';
+    else h+='<tr><td>'+esc2(r[0])+'</td><td class="tsv">'+esc2(r[1])+'</td></tr>';
+  });
+  h+='<tr><th colspan="2"><span class="tstile">'+esc2(o.foot||'ПРИСТРЕЛКА')+'</span></th></tr></table>';
+  var b='<div class="tsbox">'+h;
+  if(o.coords)b+='<div class="tscoords">'+esc2(o.coords)+'</div>';
+  (o.notes||[]).forEach(function(n){b+='<div class="tsnotes">⚠ '+esc2(n)+'</div>';});
+  return b+'</div>';
+}
+
+/* ================= ЗАДАЧА: Д-30 установки (исправленные формулы) ================= */
+function solveArt(v){
+  var fam=v.artFam||'of462_rgm2';
+  var fo=TS[fam];
+  if(!fo||!fo.charges)return{err:'Комплект (снаряд + взрыватель) не найден.'};
+  var keys=chargeKeys(fam);
+  var key=v.artCharge||keys[0];
+  var ch=fo.charges[key];
+  if(!ch||!ch.rows||ch.rows.length<2)return{err:'В таблице «'+cyr(fo.name)+' / '+ruCharge(key)+'» нет строк.'};
+  var names=FMT[fam]||RAZD;
+  var Xop=num(v.opX),Yop=num(v.opY),hop=num(v.opH);
+  var Xc=num(v.celX),Yc=num(v.celY),hc=num(v.celH);
+  if(!isFinite(Xop)||!isFinite(Yop)||!isFinite(Xc)||!isFinite(Yc))
+    return{err:'Заполните X и Y ОП и цели (кнопка 📌 — вставка из закладок).'};
+  var Dtopo=Math.round(Math.hypot(Xc-Xop,Yc-Yop));
+  if(Dtopo<1)return{err:'ОП и цель совпадают.'};
+  var aON=du(v.artON);
+  if(isNaN(aON))return{err:'Введите дир. угол ОН, например 45-00.'};
+  aON=norm(aON);
+  var aT=dirA(Xop,Yop,Xc,Yc),dovT=dov(aT,aON);
+  var eps=0;
+  if(isFinite(hop)&&isFinite(hc))eps=Math.round(Math.atan2(hc-hop,Dtopo)*R2M);
+  var row=tsRowF(ch,Dtopo,names);
+  if(!row)return{err:'Дальность '+Dtopo+' м вне пределов заряда «'+ruCharge(key)+'» ('+ch.rows[0][0]+'-'+ch.rows[ch.rows.length-1][0]+' м) — смените заряд.'};
+
+  var isRG2=(fam==='of462_rgm2');
+  var dDmet=0,dZmet=0,mparts=[],mprows=[];
+  if(isRG2){
+    var tt=num(v.artT),pA=num(v.artP),hA=num(v.artHams),W=num(v.artW),aw=du(v.artWdir);
+    if(isFinite(W)&&isFinite(aw)){
+      var dA=(norm(aw+3000)-norm(aON+dovT))*2*Math.PI/CIRC;
+      var Wl=W*Math.cos(dA),Ws=W*Math.sin(dA);
+      dDmet+=0.1*row.Xw*(-Wl);
+      dZmet+=0.1*row.dZw*Ws;
+      mparts.push('ветер '+(Wl>=0?'попутный':'встречный')+' '+Math.abs(Wl).toFixed(1)+' м/с, боковой '+Math.abs(Ws).toFixed(1)+' м/с');
+      mprows.push(['Ветер продольный',(Wl>=0?'попутный ':'встречный ')+Math.abs(Wl).toFixed(1)+' м/с']);
+      mprows.push(['Ветер боковой',(Ws>=0?'слева ':'справа ')+Math.abs(Ws).toFixed(1)+' м/с']);
+    }
+    if(isFinite(tt)&&isFinite(pA)&&isFinite(hA)){
+      var No=pA+(hA-hop)/10;
+      dDmet+=0.1*row.Xt*tt+0.1*row.Xn*No;
+      mparts.push('Но '+(No>=0?'+':'')+No.toFixed(1)+' мм, ΔТ '+tt+'°');
+      mprows.push(['Откл. давления Но',(No>=0?'+':'')+No.toFixed(1)+' мм']);
+      mprows.push(['Откл. температуры','ΔТ '+tt+'°']);
+    }
+  }
+  dDmet=Math.round(dDmet);dZmet=Math.round(dZmet);
+  var Di=Dtopo+dDmet;
+  var row2=tsRowF(ch,Di,names)||row;
+
+  var zkey=Z34[key],mass=0;
+  if(zkey&&isFinite(num(v.artMass))&&num(v.artMass)!==0){
+    var pm=R34.popravka_massy(zkey,Math.round(row2.P),1);
+    if(pm!=null)mass=Math.round(pm*num(v.artMass));
+  }
+  var pricel=Math.round((row2.P+mass)*10)/10;
+  var urov=3000+eps+mass;
+  var aI,ugom;
+  if(isRG2){aI=norm(aT+Math.round(-(row2.deriv||0))+dZmet);}else{aI=aT;}
+  ugom=norm(3000+dov(aI,aON));
+
+  /* поправки варианта из «Огневых средств»: ΔПрицела (тыс), ΔДоворота (д.у) */
+  var dAvP=0,dAvD=0;
+  var iav=LS.get('inst_art',null);
+  if(iav&&iav.vars&&iav.vars[iav.sel]){
+    var iv=iav.vars[iav.sel];
+    var p1=parseFloat(String(iv.dPr||'').replace(',','.'));
+    if(isFinite(p1)&&p1!==0){dAvP=Math.round(p1*10)/10;pricel=Math.round((pricel+dAvP)*10)/10;}
+    var d1=parseFloat(String(iv.dDov||'').replace(',','.'));
+    if(isFinite(d1)&&d1!==0){dAvD=Math.round(d1);ugom=norm(ugom+dAvD);}
+  }
+
+  var Gc=num(v.artGc);
+  var skal=(isRG2&&Gc>0&&row2.Hts>0)?Math.max(1,Math.ceil((Gc/3)/row2.Hts)):null;
+
+  var Xkn=num(v.knpX),Ykn=num(v.knpY);
+  var Ku=null,Ps=null,Shu=null,degen=false,side='';
+  if(isFinite(Xkn)&&isFinite(Ykn)){
+    var B=Math.round(Math.hypot(Xkn-Xop,Ykn-Yop));
+    var Dk=Math.round(Math.hypot(Xkn-Xc,Ykn-Yc));
+    Ku=Math.round(Dk/Dtopo*10)/10;
+    var aC=dirA(Xkn,Ykn,Xc,Yc),aO=dirA(Xkn,Ykn,Xop,Yop);
+    Ps=Math.round(1000*B*Math.sin((aC-aO)*2*Math.PI/CIRC)/Dtopo);
+    Shu=Math.round(Math.abs(Ps)*100/Dtopo);
+    degen=Math.abs(Ps)>=500;
+    side=(dov(aC,aO)>0)?'лев':'прав';
+  }
+
+  var warn=[];
+  if(isRG2&&zkey&&isFinite(num(v.artGreb))&&num(v.artGreb)>0){
+    var ga=R34.grebnev(zkey,num(v.artGreb),num(v.artGrebH)||0);
+    if(ga!=null&&pricel<ga)
+      warn.push('Наименьший угол возвышения через гребень '+fmt(ga)+' — прицел '+fmtP(pricel)+' меньше: снаряд может задеть гребень.');
+  }
+
+  var spr=[];
+  if(zkey){
+    if(isFinite(num(v.artNv))&&num(v.artNv)>0){
+      var i1=R34.iznosN(zkey,num(v.artNv));
+      if(i1!=null)spr.push('ΔV0 износ (N='+Math.round(num(v.artNv))+') '+i1.toFixed(2)+'%');
+    }
+    if(isFinite(num(v.artDx))&&num(v.artDx)>0){
+      var i2=R34.iznosAX(zkey,num(v.artDx));
+      if(i2!=null)spr.push('ΔV0 удлинение каморы ('+Math.round(num(v.artDx))+' мм) '+i2.toFixed(2)+'%');
+    }
+    if(isFinite(num(v.artTz))){
+      var i3=R34.temperatura(zkey,num(v.artTz));
+      if(i3!=null)spr.push('ΔV0 Тзар '+num(v.artTz)+'° '+(i3>=0?'+':'')+i3.toFixed(2)+'%');
+    }
+  }
+
+  var cmd='Прицел '+fmtP(pricel)+'. Уровень '+fmt(urov)+'. Угломер '+fmt(ugom)+'.'+(isRG2?' Осколочным.':'');
+  var L='Д-30: '+cyr(fo.name)+', '+ruCharge(key)+' заряд\nКОМАНДА: '+cmd+'\n\n';
+  L+='Прицел: '+fmtP(pricel)+'   Уровень: '+fmt(urov)+'   Угломер: '+fmt(ugom)+'\n';
+  if(isRG2)L+=(skal!=null?'Скачок: '+skal+'   ':'')+'Время полёта: '+Math.round(row2.t)+' с\n';
+  if(fam==='of462_v90')L+='Взрыватель В-90: N '+fmtP(row2.N)+'\n';
+  if(fam==='of462_ar5'||fam==='of7_ar30')
+    L+='Безопасная дальность: '+Math.round(row2.Dbz)+' м   Знак поправки: '+(row2.znak>0?'+':'')+row2.znak+'\n';
+  if(names===RAZD)L+='Высота разрыва: '+fmtP(row2.h)+' м   (трубка/пучок — по ТС №145)\n';
+  L+='\nДт: '+Dtopo+' м'+(isRG2?'   Ди: '+Di+' м   ΔХмет: '+(dDmet>=0?'+':'')+dDmet+' м':'')+'   Дов.топо: '+fmtS(dovT)+'\n';
+  L+='Дир.угол топо: '+fmt(aT)+'   исчисленный: '+fmt(aI)+'\n';
+  L+='Уг.места: '+fmtS(eps)+'   Ку: '+(Ku==null?'—':Ku)+'   Пс: '+(Ps==null?'—':fmtS(Ps))+'   Шу: '+(Shu==null?'—':fmt(Shu))+'\n';
+  if(mparts.length)L+='Метео: '+mparts.join('; ')+'\n';
+  if(isRG2)L+='Поправки: по дальности '+(dDmet>=0?'+':'')+dDmet+' м, по направлению '+fmtS(dZmet)+'\n';
+  if(spr.length)L+='Справка: '+spr.join('; ')+' — поправки вносить по ТС\n';
+  warn.forEach(function(w){L+='\n⚠ '+w+'\n';});
+  if(degen)L+='\n⚠ Пс 5-00 и больше — корректуры по Ку/Шу ненадёжны, считайте по полной схеме.\n';
+
+  var rows=[['Прицел, тыс',fmtP(pricel)],['Уровень, тыс',fmt(urov)],
+    ['Доворот, д.у',fmtS(dovT)],['Угломер, д.у',fmt(ugom)]];
+  if(skal!=null)rows.push(['Скачок, тыс',String(skal)]);
+  if(mass!==0)rows.push(['Попр. на массу, тыс',fmtS(mass)]);
+  if(dAvP!==0)rows.push(['ΔПрицела (вариант)',fmtS(dAvP)]);
+  if(dAvD!==0)rows.push(['ΔДоворота (вариант)',fmtS(dAvD)]);
+  if(isRG2)rows.push(['Дальн.исч, м',String(Di)]);
+  rows.push(['Дальн.топо, м',String(Dtopo)]);
+  rows.push(['Дир.угол топо, д.у',fmt(aT)]);
+  rows.push(['Дир.угол исч, д.у',fmt(aI)]);
+  rows.push(['Уг.места, д.у',fmtS(eps)]);
+  if(isFinite(row2.t))rows.push(['Полетн.вр, с',String(Math.round(row2.t))]);
+  if(fam==='of462_v90'&&isFinite(row2.Tc))rows.push(['Полетн.вр, с',String(Math.round(row2.Tc))]);
+  if(fam==='of462_v90')rows.push(['Взрыватель N',fmtP(row2.N)]);
+  if(fam==='of462_ar5'||fam==='of7_ar30'){
+    rows.push(['Безоп.дальность, м',String(Math.round(row2.Dbz))]);
+    rows.push(['Знак поправки',(row2.znak>0?'+':'')+row2.znak]);
+  }
+  if(names===RAZD)rows.push(['Высота разрыва, м',fmtP(row2.h)]);
+  if(Ku!=null){
+    rows.push(['Ку',String(Ku)]);
+    rows.push(['Шу, д.у',fmt(Shu)]);
+    rows.push(['Пс, д.у',fmtS(Ps)]);
+    rows.push(['ОП отн. КНП',side]);
+  }
+  if(isRG2&&mprows.length){rows.push({sec:'Метеосредний:'});mprows.forEach(function(p){rows.push(p);});}
+  rows.push({sec:'Рассчитанные поправки:'});
+  if(isRG2){
+    rows.push(['По дальности, м',(dDmet>0?'+':'')+dDmet+' м']);
+    rows.push(['По направлению, д.у',fmtS(dZmet)]);
+  }else{
+    rows.push(['По дальности, м','по ТС №145']);
+    rows.push(['По направлению, д.у','по ТС №145']);
+  }
+  var notes=warn.slice();
+  if(degen)notes.push('Пс 5-00 и больше — корректуры по Ку/Шу ненадёжны, считайте по полной схеме.');
+  if(!isRG2)notes.push('Метео и поправки направления для этого комплекта — вносить по ТС №145.');
+  var ist=LS.get('inst_op',null);
+  var opName='ОП';
+  if(ist&&ist.ops){var oo=ist.ops[ist.sel];if(oo&&oo.priv)opName=oo.name||('ОП-'+ist.sel);}
+  var sub='Д-30/'+cyr(fo.name)+'/'+ruCharge(key).toUpperCase();
+  var iav2=LS.get('inst_art',null);
+  if(iav2&&iav2.vars&&iav2.vars[iav2.sel]){
+    var iv2=iav2.vars[iav2.sel],am=AMMO[iv2.ammo]||AMMO[0];
+    sub='Д-30/'+am.n+'/'+am.vzr[Math.min(iv2.vzr||0,am.vzr.length-1)]+'/'+ruCharge(key).toUpperCase();
+  }
+  var coords='';
+  if(isFinite(Xop)&&isFinite(Yop))
+    coords='X= '+Math.round(Xop)+', Y= '+Math.round(Yop)+(isFinite(hop)?', H= '+Math.round(hop):'');
+  return{ok:true,html:L,voice:cmd,view:tsView({title:'Д-30. УСТАНОВКИ',
+    pos:['Огневая позиция',opName],sub:sub,rows:rows,foot:'ПРИСТРЕЛКА',coords:coords,notes:notes})};
+}
+
+/* ================= ЗАДАЧА: прямая наводка ================= */
+function solveDir(v){
+  var key=v.dirCharge||'bp1_sp';
+  var ch=TS[key];
+  if(!ch)return{err:'Снаряд прямой наводки не найден.'};
+  var names=FMT[key]||DIR13;
+  var D=num(v.dirD);
+  if(!isFinite(D)||D<50)return{err:'Введите дальность до цели (м).'};
+  var row=tsRowF(ch,D,names);
+  if(!row)return{err:'Дальность вне пределов таблицы ('+ch.rows[0][0]+'-'+ch.rows[ch.rows.length-1][0]+' м).'};
+  var Wl=num(v.dirWlon),Ws=num(v.dirWside),dT=num(v.dirT);
+  var dDmet=0;
+  if(isFinite(Wl))dDmet+=0.1*row.dXw*(-Wl);
+  if(isFinite(dT))dDmet+=0.1*(row.dXT!=null?row.dXT:0)*dT;
+  dDmet=Math.round(dDmet);
+  var Di=D+dDmet;
+  var row2=tsRowF(ch,Di,names)||row;
+  var dZdir=Math.round(-(row2.Zderiv||0));
+  if(isFinite(Ws))dZdir+=Math.round(0.1*row2.dZw*Ws);
+  var cmd='Прицел '+fmtP(row2.P)+(dZdir?', поправка направления '+fmtS(dZdir):'')+'.';
+  var nm=cyr(ch.name.replace(', pryamaya navodka',''));
+  var L='Д-30, прямая наводка: '+nm+'\nКОМАНДА: '+cmd+'\n\n';
+  L+='Прицел: '+fmtP(row2.P)+(dZdir?'   Поправка направления: '+fmtS(dZdir):'')+'\n';
+  L+='Время полёта: '+row2.t.toFixed(1)+' с   Дт: '+D+' м'+(dDmet?'   Ди: '+Di+' м':'')+'\n';
+  L+='Скорость встречи: '+Math.round(row2.Vc)+' м/с\n';
+  L+='\nЗнаки поправок на ветер и деривацию сверить с ТС №145.\n';
+  var rows=[['Прицел, тыс',fmtP(row2.P)]];
+  if(dZdir)rows.push(['Поправка направления, д.у',fmtS(dZdir)]);
+  rows.push(['Полетн.вр, с',row2.t.toFixed(1)]);
+  if(dDmet)rows.push(['Дальн.исч, м',String(Di)]);
+  rows.push(['Дальн.топо, м',String(D)]);
+  rows.push(['Скорость встречи, м/с',String(Math.round(row2.Vc))]);
+  rows.push({sec:'Рассчитанные поправки:'});
+  rows.push(['По дальности, м',dDmet?((dDmet>0?'+':'')+dDmet+' м'):'по ТС №145']);
+  rows.push(['По направлению, д.у',dZdir?fmtS(dZdir):'по ТС №145']);
+  return{ok:true,html:L,voice:cmd,view:tsView({title:'Д-30. ПРЯМАЯ НАВОДКА',
+    pos:['Снаряд',nm],rows:rows,foot:'ПРИСТРЕЛКА',
+    notes:['Знаки поправок на ветер и деривацию сверить с ТС №145.']})};
+}
+
+SOLVE.art=solveArt;
+SOLVE.direct=solveDir;
+TASKS.art.desc='Полная подготовка стрельбы: прицел, уровень, угломер, скачок, время полёта, Ку, Пс, Шу.';
+TASKS.direct.desc='БП1 / БК6 / БК13: прицел, поправка направления (деривация, ветер), время полёта.';
+
+/* ---------- пересчёт: показываем планшет ---------- */
+var _ct=window.calcTask;
+window.calcTask=function(){
+  if(typeof _ct==='function')_ct.apply(this,arguments);
+  try{
+    if((curTask==='art'||curTask==='direct')&&curResult&&curResult.view){
+      document.getElementById('taskRes').innerHTML='<div class="res tsres">'+curResult.view+'</div>';
+      LS.set('res_'+curTask,{html:'<div class="res tsres">'+curResult.view+'</div>',voice:curResult.voice||curResult.html});
+    }
+  }catch(e){}
+};
+var cb=document.getElementById('calcBtn');if(cb)cb.onclick=window.calcTask;
+
+/* ---------- автозаполнение задачи из «Установок» ---------- */
+function autofill(){
+  var op=LS.get('inst_op',null),kn=LS.get('inst_knp',null),av=LS.get('inst_art',null),mt=LS.get('inst_meteo',null);
+  var put=function(id,val){
+    if(val==null||val==='')return;
+    if(typeof val==='string'&&!val.trim())return;
+    var s=String(val);
+    if(curVals[id]!=null&&String(curVals[id]).trim()!=='')return;
+    curVals[id]=s;
+    var el=document.getElementById(id);
+    if(el&&String(el.value).trim()==='')el.value=s;
+  };
+  if(op&&op.ops){
+    var o=op.ops[op.sel];
+    if(o&&o.priv){put('opX',o.X);put('opY',o.Y);put('opH',o.H);put('artON',o.ON);}
+  }
+  if(kn&&kn.knps){var kk=kn.knps[kn.sel];if(kk){put('knpX',kk.X);put('knpY',kk.Y);put('knpH',kk.H);}}
+  if(av&&av.vars){
+    var iv=av.vars[av.sel];
+    if(iv){
+      var am=AMMO[iv.ammo]||AMMO[0];
+      var famKey=am.fam[Math.min(iv.vzr||0,am.fam.length-1)];
+      if(!curVals.artFam){
+        curVals.artFam=famKey;
+        var fs=document.getElementById('artFam');if(fs)fs.value=famKey;
+        if(!curVals.artCharge){
+          var ck=chargeKeys(famKey);
+          if(ck.length){
+            curVals.artCharge=ck[Math.min(iv.ch||0,ck.length-1)];
+            var cs=document.getElementById('artCharge');if(cs)cs.value=curVals.artCharge;
+          }
+        }
+      }
+    }
+  }
+  if(mt&&mt.type==='sred'){
+    put('artHams',mt.hpost);
+    var tv=parseFloat(mt.temp);if(isFinite(tv))put('artT',Math.round((tv-15)*10)/10);
+    var pv=parseFloat(mt.press);if(isFinite(pv))put('artP',Math.round((pv-750)*10)/10);
+    var wv=parseFloat(mt.windSpeed);
+    if(isFinite(wv)&&wv>0){
+      put('artW',wv);
+      var wd=parseFloat(mt.windDir);
+      if(isFinite(wd))put('artWdir',fmt(wd*100));
+    }
+  }
+  LS.set('vals_art',curVals);
+}
+function cyrForm(boxId){
+  var box=document.getElementById(boxId);if(!box)return;
+  var w=document.createTreeWalker(box,NodeFilter.SHOW_TEXT,null),n;
+  while(n=w.nextNode()){
+    if(/[A-Za-z]/.test(n.nodeValue)){
+      var t=cyr(n.nodeValue);
+      if(t!==n.nodeValue)n.nodeValue=t;
+    }
+  }
+}
+var _rt=window.renderTask;
+window.renderTask=function(){
+  if(typeof _rt==='function')_rt.apply(this,arguments);
+  try{
+    if(curTask==='art'){autofill();}
+    ['artFam','artCharge','dirCharge'].forEach(function(id){
+      var s=document.getElementById(id);
+      if(s)for(var i=0;i<s.options.length;i++)s.options[i].text=cyr(s.options[i].text);
+    });
+    if(curTask==='art'||curTask==='direct')cyrForm('taskForm');
+  }catch(e){}
+};
+
+/* ================= ВКЛАДКА «УСТАНОВКИ» ================= */
+var WIN=null;
+function showWin(k){
+  WIN=k;
+  document.getElementById('instWin').classList.remove('hidden');
+  document.body.style.overflow='hidden';
+  drawWin();
+}
+function hideWin(){
+  WIN=null;
+  document.getElementById('instWin').classList.add('hidden');
+  document.body.style.overflow='';
+}
+function instToast(msg){
+  var t=document.getElementById('instToast');
+  if(!t){t=document.createElement('div');t.id='instToast';document.body.appendChild(t);}
+  t.textContent=msg;t.classList.add('on');
+  clearTimeout(t.__h);t.__h=setTimeout(function(){t.classList.remove('on');},2600);
+}
+function numOrNull(s){var v=parseFloat(String(s).replace(',','.'));return isFinite(v)?v:null;}
+function badXY(vals){
+  for(var i=0;i<vals.length;i++){
+    if(vals[i]!==''&&vals[i]!=null&&numOrNull(vals[i])==null)return true;
+  }
+  return false;
+}
+function row(lab,ctl,cls){return '<div class="irow"><div class="ilab '+(cls||'')+'">'+lab+'</div><div class="ictl">'+ctl+'</div></div>';}
+function ibtn(id,txt){return '<button class="ibtn" id="'+id+'">'+esc2(txt)+'</button>';}
+function iinp(id,val,ph){return '<input class="iinp" id="'+id+'" inputmode="decimal" value="'+(val==null?'':esc2(val))+'"'+(ph?' placeholder="'+esc2(ph)+'"':'')+'>';}
+function radios(name,opts,cur){
+  return opts.map(function(o,i){
+    return '<label class="irad"><input type="radio" name="'+name+'" value="'+i+'"'+(i===cur?' checked':'')+'>'+esc2(o)+'</label>';
+  }).join(' ');
+}
+function saveNum(st,key,id){
+  var el=document.getElementById(id);
+  if(el)st[key]=el.value;
+}
+function saveAllNum(st,ids){
+  var bad=[];
+  ids.forEach(function(id){
+    var el=document.getElementById(id);
+    if(!el)return;
+    if(el.value!==''&&numOrNull(el.value)==null)bad.push(id);
+  });
+  if(bad.length)return false;
+  ids.forEach(function(id){var el=document.getElementById(id);if(el)st[id.slice(1)]=el.value;});
+  return true;
+}
+function shareText(txt){
+  if(navigator.share)navigator.share({text:txt}).catch(function(){instToast('Не удалось открыть общий доступ');});
+  else if(navigator.clipboard)navigator.clipboard.writeText(txt).then(function(){instToast('Скопировано');},function(){instToast('Скопировать не удалось');});
+  else instToast('Общий доступ недоступен');
+}
+function drawWin(){
+  var titles={knp:'КНП',art:'Огневые средства',op:'ОП',meteo:'Метео'};
+  document.getElementById('instTitle').textContent=titles[WIN]||'';
+  var body=document.getElementById('instBody'),b='';
+  if(WIN==='knp'){
+    var st=LS.get('inst_knp',{sel:1,knps:{}});
+    var k=st.knps[st.sel]||{name:'КНП-'+st.sel,X:'',Y:'',H:''};
+    b+=row('<span class="glab">КНП:</span>',ibtn('iSel','КНП-'+st.sel));
+    b+=row('X, м:',iinp('iX',k.X));
+    b+=row('Y, м:',iinp('iY',k.Y));
+    b+=row('H, м:',iinp('iH',k.H));
+    b+='<button class="itool" id="iRen">Переименовать</button>';
+    b+='<button class="itool" id="iSave">Сохранить</button>';
+  }else if(WIN==='art'){
+    var at=LS.get('inst_art',{sel:1,vars:{}});
+    var vv=at.vars[at.sel]||{desc:'',ammo:0,vzr:0,ch:0,traj:0,Tz:'',dVoOr:'',dVoZar:'',znaki:0,dPr:'',dDov:'',dVzr:''};
+    var am=AMMO[vv.ammo]||AMMO[0];
+    var vzr=Math.min(vv.vzr||0,am.vzr.length-1);
+    var famKey=am.fam[vzr];
+    var ck=chargeKeys(famKey);
+    var chI=Math.min(vv.ch||0,Math.max(ck.length-1,0));
+    b+=row('Вариант:',ibtn('iSel',String(at.sel)),'ylab');
+    b+=row('Описание:',iinp('iDesc',vv.desc));
+    b+=row('<span class="glab">Арт.система:</span>',ibtn('iSys','Д-30'));
+    b+=row('Боеприпас:',ibtn('iAmmo',am.n));
+    b+=row('Взрыватель:',ibtn('iVzr',am.vzr[vzr]));
+    b+=row('Заряд:',ibtn('iCh',ck.length?ruCharge(ck[chI]):'полный'));
+    b+=row('Траектория:',ibtn('iTraj',TRAJ[vv.traj||0]));
+    b+=row('Тзаряда, °C:',iinp('iTz',vv.Tz));
+    b+=row('ΔVo ор, %:',iinp('iVoOr',vv.dVoOr));
+    b+=row('ΔVo зар, %:',iinp('iVoZar',vv.dVoZar));
+    b+=row('Весовые знаки:',ibtn('iZnak',ZNAKI[vv.znaki||0]));
+    b+=row('ΔПрицела:',iinp('iDPr',vv.dPr,'тыс'));
+    b+=row('ΔДоворота:',iinp('iDDov',vv.dDov,'д.у'));
+    b+=row('ΔВзрывателя:',iinp('iDVzr',vv.dVzr));
+    var r0=TS[famKey]&&TS[famKey].charges[ck[chI]]&&TS[famKey].charges[ck[chI]].rows;
+    if(r0&&r0.length>1)
+      b+='<div class="icenter">Дмин = '+r0[0][0]+', Дмакс = '+r0[r0.length-1][0]+'</div>';
+    b+='<button class="itool" id="iSave">Сохранить</button>';
+  }else if(WIN==='op'){
+    var so=LS.get('inst_op',{sel:1,ops:{}});
+    var oo=so.ops[so.sel]||{name:'ОП-'+so.sel,priv:true,av:1,count:'',X:'',Y:'',H:'',ON:'',otn:'',ztn:'',pab:'',or:0,az:''};
+    var iav3=LS.get('inst_art',{sel:1,vars:{}});
+    var iv3=iav3.vars[iav3.sel]||{ammo:0,vzr:0,ch:0,traj:0,Tz:'',dVoOr:''};
+    var am3=AMMO[iv3.ammo]||AMMO[0];
+    var ck3=chargeKeys(am3.fam[Math.min(iv3.vzr||0,am3.fam.length-1)]);
+    var ch3=Math.min(iv3.ch||0,Math.max(ck3.length-1,0));
+    b+=row('<span class="glab">ОП:</span>',ibtn('iSel',oo.name||('ОП-'+so.sel)));
+    b+='<button class="itool" id="iRen">Переименовать</button>';
+    b+=row('Привлечь:','<input type="checkbox" id="iPriv"'+(oo.priv!==false?' checked':'')+'>');
+    b+=row('Арт.вариант:',ibtn('iAv',String(oo.av||1)));
+    b+='<div class="icenter">Д-30<br>'+am3.n+'/'+am3.vzr[Math.min(iv3.vzr||0,am3.vzr.length-1)]+
+      '<br>'+(ck3.length?ruCharge(ck3[ch3]).toUpperCase():'ПОЛНЫЙ')+'/'+TRAJ[iv3.traj||0]+
+      '<br>Тз = '+(iv3.Tz||'0.0')+'   ΔVo ор = '+(iv3.dVoOr||'0.00')+'</div>';
+    b+=row('Орудий, шт:',iinp('iCount',oo.count));
+    b+=row('<span class="glab">X, м:</span>',iinp('iX',oo.X));
+    b+=row('<span class="glab">Y, м:</span>',iinp('iY',oo.Y));
+    b+=row('H, м:',iinp('iH',oo.H));
+    b+=row('ОН, д.у:',iinp('iON',oo.ON));
+    b+=row(ibtn('','Угломер ОТН, д.у:'),iinp('iOtn',oo.otn));
+    b+=row(ibtn('','Угломер ЗТН, д.у:'),iinp('iZtn',oo.ztn));
+    b+=row('Угломер на ПАБ, д.у:',iinp('iPab',oo.pab));
+    b+='<div class="icenter"><i>Азимутальный указатель<br>на ориентир:</i></div>';
+    b+=row('Ориентир:',ibtn('iOr',ORI[oo.or||0]));
+    b+=row('Азимут.ук, д.у:',iinp('iAz',oo.az));
+    b+='<button class="itool" id="iShare">Поделиться</button>';
+    b+='<button class="itool" id="iSave">Сохранить</button>';
+  }else if(WIN==='meteo'){
+    var mt=LS.get('inst_meteo',{type:1,hpost:'',press:'',temp:'',windDir:'',windSpeed:'',dalm:'',wpMode:0,wpDir:'',wpSpeed:'',wpBullet:0,wpDalm:''});
+    b+='<div style="padding:4px 10px"><label class="irad"><input type="radio" name="mt" value="0"'+(mt.type===0?' checked':'')+'> Метеоприближенный</label> '+
+      '<label class="irad"><input type="radio" name="mt" value="1"'+(mt.type===1?' checked':'')+'> Метеосредний (Meteo/ZeVs)</label></div>';
+    b+=row('Высота метеопоста, м:',iinp('iHp',mt.hpost,'536'));
+    b+=row('Атм.давление, мм рт.ст:',iinp('iPr',mt.press,'710'));
+    b+=row('Температура, C:',iinp('iTm',mt.temp,'16'));
+    b+=row('Напр. ветра, б.д.у:',iinp('iWd',mt.windDir,'42'));
+    b+='<div class="icenter">Использовать для определения скорости ветра в слоях:</div>';
+    b+='<div style="text-align:center">'+radios('wm',['ДМК','ВР-2'],mt.wMode||0)+'</div>';
+    b+=row('Скорость ветра, м/с:',iinp('iWs',mt.windSpeed,'1'));
+    b+=row('Дальность, м:',iinp('iDl',mt.dalm));
+    b+='<button class="itool" id="iMsBtn">Метеосредний</button>';
+    b+='<div class="icenter ylab" style="font-size:20px">Ветер АУТ РСЗО:</div>';
+    b+=row('Направление, б.д.у:',iinp('iAWd',mt.wpDir));
+    b+='<div style="text-align:center">'+radios('awm',['ДМК','ВР-2'],mt.wpMode||0)+'</div>';
+    b+=row('Скорость, м/с:',iinp('iAWs',mt.wpSpeed));
+    b+=row('Пуля ВР-2:',ibtn('iAB',mt.wpBullet===1?'Т-46':'ЗП-1'));
+    b+=row('Дальность ВР-2, м:',iinp('iADl',mt.wpDalm));
+    b+='<button class="itool" id="iSave">Сохранить</button>';
+  }
+  body.innerHTML=b;
+  bindWin();
+}
+function bindWin(){
+  var body=document.getElementById('instBody');
+  var q=function(id){return body.querySelector('#'+id);};
+  var sel=q('iSel');
+  if(sel){
+    sel.onclick=function(){
+      var k=WIN;
+      if(k==='knp'){var st=LS.get('inst_knp',{sel:1,knps:{}});st.sel=st.sel%5+1;st.knps[st.sel]=st.knps[st.sel]||{name:'КНП-'+st.sel,X:'',Y:'',H:''};LS.set('inst_knp',st);}
+      else if(k==='art'){var at=LS.get('inst_art',{sel:1,vars:{}});at.sel=at.sel%5+1;LS.set('inst_art',at);}
+      else if(k==='op'){var so=LS.get('inst_op',{sel:1,ops:{}});so.sel=so.sel%5+1;so.ops[so.sel]=so.ops[so.sel]||{name:'ОП-'+so.sel,priv:true,av:1,or:0,X:'',Y:'',H:'',ON:'',otn:'',ztn:'',pab:'',az:'',count:''};LS.set('inst_op',so);}
+      drawWin();
+    };
+  }
+  var bind=function(id,fn){var el=q(id);if(el)el.onclick=fn;};
+  if(WIN==='knp'){
+    bind('iRen',function(){
+      var st=LS.get('inst_knp',{sel:1,knps:{}});
+      var n=prompt('Новое имя КНП',((st.knps[st.sel]||{}).name)||('КНП-'+st.sel));
+      if(n){st.knps[st.sel]=st.knps[st.sel]||{X:'',Y:'',H:''};st.knps[st.sel].name=n;LS.set('inst_knp',st);drawWin();}
+    });
+    bind('iSave',function(){
+      var st=LS.get('inst_knp',{sel:1,knps:{}});
+      var vals=[q('iX').value,q('iY').value,q('iH').value];
+      if(badXY(vals)){instToast('Некорректное значение координат или высоты!');return;}
+      st.knps[st.sel]=st.knps[st.sel]||{name:'КНП-'+st.sel};
+      st.knps[st.sel].X=vals[0];st.knps[st.sel].Y=vals[1];st.knps[st.sel].H=vals[2];
+      LS.set('inst_knp',st);instToast('Сохранено');hideWin();
+    });
+  }else if(WIN==='art'){
+    bind('iAmmo',function(){
+      var at=LS.get('inst_art',{sel:1,vars:{}});
+      var vv=at.vars[at.sel]||{desc:'',ammo:0,vzr:0,ch:0,traj:0,Tz:'',dVoOr:'',dVoZar:'',znaki:0,dPr:'',dDov:'',dVzr:''};
+      vv.ammo=((vv.ammo||0)+1)%AMMO.length;vv.vzr=0;vv.ch=0;
+      at.vars[at.sel]=vv;LS.set('inst_art',at);drawWin();
+    });
+    bind('iVzr',function(){
+      var at=LS.get('inst_art',{sel:1,vars:{}});var vv=at.vars[at.sel]||{ammo:0,vzr:0,ch:0};
+      vv.vzr=((vv.vzr||0)+1)%AMMO[vv.ammo||0].vzr.length;vv.ch=0;
+      at.vars[at.sel]=vv;LS.set('inst_art',at);drawWin();
+    });
+    bind('iCh',function(){
+      var at=LS.get('inst_art',{sel:1,vars:{}});var vv=at.vars[at.sel]||{ammo:0,vzr:0,ch:0};
+      var am=AMMO[vv.ammo||0];var ck=chargeKeys(am.fam[Math.min(vv.vzr||0,am.fam.length-1)]);
+      vv.ch=((vv.ch||0)+1)%Math.max(ck.length,1);
+      at.vars[at.sel]=vv;LS.set('inst_art',at);drawWin();
+    });
+    bind('iTraj',function(){
+      var at=LS.get('inst_art',{sel:1,vars:{}});var vv=at.vars[at.sel]||{traj:0};
+      vv.traj=((vv.traj||0)+1)%TRAJ.length;at.vars[at.sel]=vv;LS.set('inst_art',at);drawWin();
+    });
+    bind('iZnak',function(){
+      var at=LS.get('inst_art',{sel:1,vars:{}});var vv=at.vars[at.sel]||{znaki:0};
+      vv.znaki=((vv.znaki||0)+1)%ZNAKI.length;at.vars[at.sel]=vv;LS.set('inst_art',at);drawWin();
+    });
+    bind('iSave',function(){
+      var at=LS.get('inst_art',{sel:1,vars:{}});
+      var vv=at.vars[at.sel]||{ammo:0,vzr:0,ch:0,traj:0,znaki:0};
+      var ok=saveAllNum(at.vars[at.sel]&&1?vv:vv,['iTz','iVoOr','iVoZar','iDPr','iDDov','iDVzr']);
+      if(!ok){instToast('Некорректное значение!');return;}
+      ['iDesc'].forEach(function(id){vv[id.slice(1).toLowerCase()+id.slice(2)]=undefined;});
+      vv.Tz=q('iTz').value;vv.dVoOr=q('iVoOr').value;vv.dVoZar=q('iVoZar').value;
+      vv.dPr=q('iDPr').value;vv.dDov=q('iDDov').value;vv.dVzr=q('iDVzr').value;
+      var ds=q('iDesc');if(ds)vv.desc=ds.value;
+      at.vars[at.sel]=vv;LS.set('inst_art',at);instToast('Сохранено');hideWin();
+    });
+  }else if(WIN==='op'){
+    bind('iRen',function(){
+      var so=LS.get('inst_op',{sel:1,ops:{}});
+      var n=prompt('Новое имя ОП',((so.ops[so.sel]||{}).name)||('ОП-'+so.sel));
+      if(n){so.ops[so.sel]=so.ops[so.sel]||{priv:true,av:1,or:0};so.ops[so.sel].name=n;LS.set('inst_op',so);drawWin();}
+    });
+    bind('iAv',function(){
+      var so=LS.get('inst_op',{sel:1,ops:{}});
+      var oo=so.ops[so.sel]||{priv:true,or:0};
+      oo.av=((parseInt(oo.av,10)||1)%5)+1;so.ops[so.sel]=oo;LS.set('inst_op',so);drawWin();
+    });
+    bind('iOr',function(){
+      var so=LS.get('inst_op',{sel:1,ops:{}});
+      var oo=so.ops[so.sel]||{priv:true,av:1};
+      oo.or=((oo.or||0)+1)%ORI.length;so.ops[so.sel]=oo;LS.set('inst_op',so);drawWin();
+    });
+    bind('iShare',function(){
+      var so=LS.get('inst_op',{sel:1,ops:{}});
+      var oo=so.ops[so.sel]||{};
+      var txt=(oo.name||('ОП-'+so.sel))+': X='+oo.X+' Y='+oo.Y+(oo.H?' H='+oo.H:'')+(oo.ON?' ОН '+oo.ON:'')+
+        (oo.otn?' угл.ОТН '+oo.otn:'')+(oo.ztn?' угл.ЗТН '+oo.ztn:'');
+      shareText(txt);
+    });
+    bind('iSave',function(){
+      var so=LS.get('inst_op',{sel:1,ops:{}});
+      var vals=[q('iX').value,q('iY').value,q('iH').value,q('iCount').value,q('iON').value,q('iOtn').value,q('iZtn').value,q('iPab').value,q('iAz').value];
+      if(badXY(vals)){instToast('Некорректное значение координат или высоты!');return;}
+      var oo=so.ops[so.sel]||{priv:true,av:1,or:0,name:'ОП-'+so.sel};
+      oo.X=vals[0];oo.Y=vals[1];oo.H=vals[2];oo.count=vals[3];oo.ON=vals[4];oo.otn=vals[5];oo.ztn=vals[6];oo.pab=vals[7];oo.az=vals[8];
+      oo.priv=!!q('iPriv').checked;
+      so.ops[so.sel]=oo;LS.set('inst_op',so);instToast('Сохранено');hideWin();
+    });
+  }else if(WIN==='meteo'){
+    bind('iMsBtn',saveMeteo);
+    bind('iSave',saveMeteo);
+    bind('iAB',function(){
+      var mt=LS.get('inst_meteo',{});mt.wpBullet=(mt.wpBullet===1?0:1);LS.set('inst_meteo',mt);drawWin();
+    });
+  }
+  var cl=document.getElementById('instClose');if(cl)cl.onclick=hideWin;
+}
+function saveMeteo(){
+  var mt=LS.get('inst_meteo',{});
+  var ids=['iHp','iPr','iTm','iWd','iWs','iDl','iAWd','iAWs','iADl'];
+  var bad=false;
+  ids.forEach(function(id){
+    var el=document.getElementById(id);if(!el)return;
+    if(el.value!==''&&numOrNull(el.value)==null)bad=true;
+  });
+  if(bad){instToast('Некорректное значение!');return;}
+  mt.hpost=document.getElementById('iHp').value;mt.press=document.getElementById('iPr').value;
+  mt.temp=document.getElementById('iTm').value;mt.windDir=document.getElementById('iWd').value;
+  mt.windSpeed=document.getElementById('iWs').value;mt.dalm=document.getElementById('iDl').value;
+  mt.wpDir=document.getElementById('iAWd').value;mt.wpSpeed=document.getElementById('iAWs').value;
+  mt.wpDalm=document.getElementById('iADl').value;
+  var r1=document.querySelector('input[name="mt"]:checked');
+  if(r1)mt.type=parseInt(r1.value,10);
+  var r2=document.querySelector('input[name="wm"]:checked');if(r2)mt.wMode=parseInt(r2.value,10);
+  var r3=document.querySelector('input[name="awm"]:checked');if(r3)mt.wpMode=parseInt(r3.value,10);
+  LS.set('inst_meteo',mt);instToast('Сохранено');hideWin();
+}
+document.body.insertAdjacentHTML('beforeend',
+ '<div id="instWin" class="instwin hidden"><div class="insthead"><button class="instclose" id="instClose">✕</button><span id="instTitle"></span></div><div class="instbody" id="instBody"></div></div>');
+document.querySelectorAll('#tab-inst .instbtn').forEach(function(el){
+  el.onclick=function(){showWin(el.dataset.win);};
+});
+
+})();
+
 </script>
 </body>
 </html>
