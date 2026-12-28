@@ -217,6 +217,7 @@ setInterval(scan,2000);scan();
       <button class="instbtn" data-win="art">Огневые средства</button>
       <button class="instbtn" data-win="op">ОП</button>
       <button class="instbtn" data-win="meteo">Метео</button>
+<button class="instbtn" data-win="cel">Цель</button>
       <div class="hint">Данные отсюда подставляются в задачу «Д-30 установки» — ОП и ОН, КНП, комплект и заряд, метео.</div>
     </div>
   </section>
@@ -448,7 +449,7 @@ function ptGroup(pref,title){
 }
 function renderTask(){
   const t=curTask;
-  document.getElementById('taskChips').innerHTML=Object.keys(TASKS).map(k=>'<span class="tag'+(k===t?' tagon':'')+'" data-task="'+k+'" style="cursor:pointer;'+(k===t?'background:var(--acc);color:#fff;':'')+'">'+TASKS[k].name+'</span>').join('');
+  document.getElementById('taskChips').innerHTML=Object.keys(TASKS).filter(k=>k!=='art'&&k!=='direct').map(k=>'<span class="tag'+(k===t?' tagon':'')+'" data-task="'+k+'" style="cursor:pointer;'+(k===t?'background:var(--acc);color:#fff;':'')+'">'+TASKS[k].name+'</span>').join('');
   document.getElementById('taskDesc').textContent=TASKS[t].desc;
   document.querySelectorAll('#taskChips .tag').forEach(el=>el.onclick=()=>{curTask=el.dataset.task;curVals=LS.get('vals_'+curTask,{});LS.set('curTask',curTask);renderTask();});
   fieldSeq=[];
@@ -5052,20 +5053,16 @@ window.handleTranscript=function(text){
   try{
     var s=String(text||'').toLowerCase().replace(/ё/g,'е').trim();
     if(/(^|\s)(прям[аяоую]|наводк[ауеи]|bp1|bk6|bk13)/.test(s)&&!/задач|тест/.test(s)){
-      curTask='direct';curVals=LS.get('vals_direct',{});LS.set('curTask',curTask);
-      showTab('tasks');renderTask();
-      var vc=document.getElementById('voiceCmd');if(vc)vc.textContent=TASKS.direct.name;
-      speak('Задача: прямая наводка. Говорите значения по порядку. Первое поле: дальность до цели.');
+      showWin('cel');
+      var vc=document.getElementById('voiceCmd');if(vc)vc.textContent='Прямая наводка';
+      speak('Окно цель. Введите дальность до цели и нажмите кнопку прямая наводка.');
       return;
     }
     if(/(^|\s)(подготовк[ауеи]|установк[ауеи]|стрельб[ауеи]|дэ тридцать)/.test(s)
        &&!/треугольник|задач|тест/.test(s)){
-      curTask='art';curVals=LS.get('vals_art',{});LS.set('curTask',curTask);
-      showTab('tasks');renderTask();
-      var vc2=document.getElementById('voiceCmd');if(vc2)vc2.textContent=TASKS.art.name;
-      speak('Задача: Д-30 установки. Говорите значения по порядку. Первое поле: '+
-            (fieldSeq.length?fieldLabel(fieldSeq[0]):'икс ОПа')+'.');
-      return;
+      showWin('cel');
+      var vc2=document.getElementById('voiceCmd');if(vc2)vc2.textContent='Установки';
+      speak('Окно цель. Заполните данные цели и нажмите кнопку установки.');
     }
   }catch(e){}
   return _hT.apply(this,arguments);
@@ -5160,8 +5157,8 @@ var ORI=['неопр','1','2','3','4'];
 /* ---------- стиль: планшет Ц-102 + окна установок ---------- */
 var st=document.createElement('style');
 st.textContent=[
- '.tsbox{background:#000;border-radius:10px;padding:8px 8px 10px;margin-top:6px;overflow-x:auto}',
- '.tstab{width:100%;border-collapse:collapse;background:#000;color:#fff;border:2px solid #fff;font-size:15px;line-height:1.35}',
+ '.tsbox{background:rgba(0,0,0,0.55);border-radius:10px;padding:8px 8px 10px;margin-top:6px;overflow-x:auto}',
+ '.tstab{width:100%;border-collapse:collapse;background:rgba(0,0,0,0.45);color:#fff;border:2px solid #fff;font-size:15px;line-height:1.35}',
  '.tstab td,.tstab th{border:1px solid #fff;padding:5px 10px;text-align:left}',
  '.tstab td.tsv{text-align:right;font-weight:700;white-space:nowrap}',
  '.tstab th{font-weight:700;padding:8px 6px;text-align:center}',
@@ -5171,22 +5168,27 @@ st.textContent=[
  '.tscoords{color:#fff;text-align:center;font-weight:700;margin-top:8px;font-size:15px}',
  '.tsnotes{color:#ffd54a;font-size:13px;margin-top:6px;text-align:center}',
  '.instbtn{display:block;width:82%;max-width:360px;margin:10px auto;padding:14px;border:0;border-radius:10px;background:#1d1d1f;color:#fff;font-size:19px;font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.5)}',
- '.instwin{position:fixed;inset:0;background:#0b0d10;z-index:1000;overflow-y:auto;color:#eee;font-size:17px;-webkit-overflow-scrolling:touch}',
+ '.instwin{position:fixed;inset:0;background:rgba(10,12,16,0.55);z-index:1000;overflow-y:auto;color:#eee;font-size:17px;-webkit-overflow-scrolling:touch}',
  '.instwin.hidden{display:none}',
- '.insthead{position:sticky;top:0;background:#000;padding:14px 16px;font-size:22px;color:#fff;font-weight:700;border-bottom:2px solid #2aa;z-index:2}',
+ '.insthead{position:sticky;top:0;background:rgba(0,0,0,0.6);padding:14px 16px;font-size:22px;color:#fff;font-weight:700;border-bottom:2px solid #2aa;z-index:2}',
  '.instclose{float:right;background:none;border:0;color:#2aa;font-size:22px}',
  '.instbody{padding:16px 10px 40px}',
  '.irow{display:flex;align-items:center;gap:10px;margin:13px 0}',
  '.ilab{flex:0 0 44%;text-align:right;font-size:17px;color:#ddd}',
  '.ictl{flex:1 1 52%}',
- '.ibtn{display:block;width:100%;background:#23262b;border:1px solid #454a52;color:#fff;padding:11px;border-radius:6px;font-size:17px;text-align:center}',
- '.iinp{width:100%;background:#15171b;border:0;border-bottom:1px solid #5a626d;color:#fff;padding:9px 4px;font-size:17px}',
+ '.ibtn{display:block;width:100%;background:rgba(35,38,43,0.7);border:1px solid #454a52;color:#fff;padding:11px;border-radius:6px;font-size:17px;text-align:center}',
+ '.iinp{width:100%;background:rgba(21,23,27,0.6);border:0;border-bottom:1px solid #5a626d;color:#fff;padding:9px 4px;font-size:17px}',
  '.glab{color:#39e75f;font-weight:600}.ylab{color:#ffd600;font-weight:600}',
  '.icenter{text-align:center;color:#cfd6de;font-size:15px;margin:10px 0;line-height:1.4}',
- '.itool{display:block;margin:16px auto;width:64%;max-width:320px;background:#23262b;border:1px solid #454a52;color:#fff;padding:12px;border-radius:8px;font-size:18px}',
+ '.itool{display:block;margin:16px auto;width:64%;max-width:320px;background:rgba(35,38,43,0.7);border:1px solid #454a52;color:#fff;padding:12px;border-radius:8px;font-size:18px}',
  '.irad{color:#eee;margin-right:14px;font-size:15px}',
  '#instToast{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);background:#d3d3d3;color:#111;padding:12px 22px;border-radius:26px;font-size:16px;z-index:1100;display:none}',
- '#instToast.on{display:block}'
+ '#instToast.on{display:block}',
+ '.itool.iprime{display:block;margin:14px auto 0;width:70%;max-width:340px;font-size:18px;font-weight:600;padding:13px}',
+ '.itool.blue{color:#3d8bff;font-weight:700}',
+ '#iMRes{margin:8px auto;max-width:340px;color:#ffd54a;font-size:15px;text-align:center;line-height:1.5}',
+ '#cRes{margin-top:14px}',
+ '#cRes .res{background:rgba(0,0,0,0.35);border:1px solid rgba(255,255,255,0.25);border-radius:8px;padding:10px;margin-top:8px;white-space:pre-wrap;color:#fff}'
 ].join('\n');
 document.head.appendChild(st);
 
@@ -5359,6 +5361,12 @@ function solveArt(v){
     rows.push(['Пс, д.у',fmtS(Ps)]);
     rows.push(['ОП отн. КНП',side]);
   }
+  var ioR=LS.get('inst_op',null);
+  if(ioR&&ioR.ops){var ooR=ioR.ops[ioR.sel];
+    if(ooR){
+      var o1=duFull(ooR.otn);if(isFinite(o1))rows.push(['Угломер ОТН, д.у',fmt(o1)]);
+      var o2=duFull(ooR.ztn);if(isFinite(o2))rows.push(['Угломер ЗТН, д.у',fmt(o2)]);
+    }}
   if(isRG2&&mprows.length){rows.push({sec:'Метеосредний:'});mprows.forEach(function(p){rows.push(p);});}
   rows.push({sec:'Рассчитанные поправки:'});
   if(isRG2){
@@ -5480,7 +5488,7 @@ function autofill(){
       }
     }
   }
-  if(mt&&mt.type==='sred'){
+  if(mt&&mt.type===1){
     put('artHams',mt.hpost);
     var tv=parseFloat(mt.temp);if(isFinite(tv))put('artT',Math.round((tv-15)*10)/10);
     var pv=parseFloat(mt.press);if(isFinite(pv))put('artP',Math.round((pv-750)*10)/10);
@@ -5571,7 +5579,7 @@ function shareText(txt){
   else instToast('Общий доступ недоступен');
 }
 function drawWin(){
-  var titles={knp:'КНП',art:'Огневые средства',op:'ОП',meteo:'Метео'};
+  var titles={knp:'КНП',art:'Огневые средства',op:'ОП',meteo:'Метео',cel:'Цель'};
   document.getElementById('instTitle').textContent=titles[WIN]||'';
   var body=document.getElementById('instBody'),b='';
   if(WIN==='knp'){
@@ -5650,6 +5658,7 @@ function drawWin(){
     b+=row('Скорость ветра, м/с:',iinp('iWs',mt.windSpeed,'1'));
     b+=row('Дальность, м:',iinp('iDl',mt.dalm));
     b+='<button class="itool" id="iMsBtn">Метеосредний</button>';
+    b+='<div id="iMRes"></div>';
     b+='<div class="icenter ylab" style="font-size:20px">Ветер АУТ РСЗО:</div>';
     b+=row('Направление, б.д.у:',iinp('iAWd',mt.wpDir));
     b+='<div style="text-align:center">'+radios('awm',['ДМК','ВР-2'],mt.wpMode||0)+'</div>';
@@ -5657,6 +5666,29 @@ function drawWin(){
     b+=row('Пуля ВР-2:',ibtn('iAB',mt.wpBullet===1?'Т-46':'ЗП-1'));
     b+=row('Дальность ВР-2, м:',iinp('iADl',mt.wpDalm));
     b+='<button class="itool" id="iSave">Сохранить</button>';
+  }
+  else if(WIN==='cel'){
+    var cs=LS.get('inst_cel',{sel:1,cels:{}});
+    var cc=cs.cels[cs.sel]||{name:'Ц-'+cs.sel,X:'',Y:'',H:'',ch:0,br:false,ukr:false,f:'',g:''};
+    var ks=LS.get('inst_knp',{sel:1,knps:{}});
+    var kk2=ks.knps[ks.sel]||{name:'КНП-'+ks.sel,X:'',Y:'',H:''};
+    var dcd=LS.get('inst_cel_d',{D:'',dir:'',me:''});
+    b+=row('<span class="glab">КНП:</span>',ibtn('iCKnp',kk2.name||('КНП-'+ks.sel)));
+    b+=row('Дальность, м:',iinp('iCD',dcd.D));
+    b+=row('Угол дир, д.у:',iinp('iCdir',dcd.dir));
+    b+=row('Угол места, д.у:',iinp('iCme',dcd.me));
+    b+='<div class="icenter"><button class="itool" id="iCCalc" style="display:block;width:70%;margin:8px auto">Расчет (X,Y,H)</button></div>';
+    b+=row('<span class="glab">ЦЕЛЬ:</span>',ibtn('iCSel',cc.name||('Ц-'+cs.sel)));
+    b+=row('Характер:',ibtn('iCCh',CELCH[cc.ch||0]));
+    b+=row('Бронированная:','<input type="checkbox" id="iCBr"'+(cc.br?' checked':'')+'>');
+    b+=row('Укрытая:','<input type="checkbox" id="iCUkr"'+(cc.ukr?' checked':'')+'>');
+    b+=row('<span class="glab">X, м:</span>',iinp('iCX',cc.X));
+    b+=row('<span class="glab">Y, м:</span>',iinp('iCY',cc.Y));
+    b+=row('<span class="glab">H, м:</span>',iinp('iCH',cc.H));
+    b+=row('Фронт, м:',iinp('iCF',cc.f));
+    b+=row('Глубина, м:',iinp('iCG',cc.g));
+    b+='<div class="icenter"><button class="itool" id="iCGo" style="display:block;width:70%;margin:10px auto;background:#0a1e38;color:#5cb2ff;font-weight:700;font-size:19px">УСТАНОВКИ</button></div>';
+    b+='<div class="icenter"><button class="itool" id="iCDir" style="display:block;width:70%;margin:4px auto;font-size:18px">Прямая наводка</button></div>';
   }
   body.innerHTML=b;
   bindWin();
@@ -5759,15 +5791,108 @@ function bindWin(){
       so.ops[so.sel]=oo;LS.set('inst_op',so);instToast('Сохранено');hideWin();
     });
   }else if(WIN==='meteo'){
-    bind('iMsBtn',saveMeteo);
-    bind('iSave',saveMeteo);
+    bind('iMsBtn',function(){saveMeteo(true);meteoCalc();});
+    bind('iSave',function(){saveMeteo(true);instToast('Сохранено');});
     bind('iAB',function(){
       var mt=LS.get('inst_meteo',{});mt.wpBullet=(mt.wpBullet===1?0:1);LS.set('inst_meteo',mt);drawWin();
     });
   }
+  else if(WIN==='cel'){
+    var celRead=function(){
+      var cs=LS.get('inst_cel',{sel:1,cels:{}});
+      var vals=[q('iCX').value,q('iCY').value,q('iCH').value,q('iCF').value,q('iCG').value];
+      if(badXY(vals)){instToast('Некорректное значение координат или высоты!');return null;}
+      var cc=cs.cels[cs.sel]||{name:'Ц-'+cs.sel,ch:0};
+      cc.X=vals[0];cc.Y=vals[1];cc.H=vals[2];cc.f=vals[3];cc.g=vals[4];
+      var bEl=q('iCBr');if(bEl)cc.br=bEl.checked;
+      var uEl=q('iCUkr');if(uEl)cc.ukr=uEl.checked;
+      cc.ch=cc.ch||0;
+      cs.cels[cs.sel]=cc;LS.set('inst_cel',cs);
+      return cc;
+    };
+    var celSaveInputs=function(){
+      var dcd=LS.get('inst_cel_d',{D:'',dir:'',me:''});
+      dcd.D=q('iCD').value;dcd.dir=q('iCdir').value;dcd.me=q('iCme').value;
+      LS.set('inst_cel_d',dcd);
+    };
+    bind('iCKnp',function(){
+      celSaveInputs();
+      var st=LS.get('inst_knp',{sel:1,knps:{}});
+      st.sel=st.sel%5+1;st.knps[st.sel]=st.knps[st.sel]||{name:'КНП-'+st.sel,X:'',Y:'',H:''};
+      LS.set('inst_knp',st);drawWin();
+    });
+    bind('iCSel',function(){
+      if(celRead()===null)return;
+      celSaveInputs();
+      var cs=LS.get('inst_cel',{sel:1,cels:{}});cs.sel=cs.sel%5+1;LS.set('inst_cel',cs);drawWin();
+    });
+    bind('iCCh',function(){
+      if(celRead()===null)return;
+      var cs=LS.get('inst_cel',{sel:1,cels:{}});
+      var cc=cs.cels[cs.sel]||{ch:0};cc.ch=((cc.ch||0)+1)%CELCH.length;
+      cs.cels[cs.sel]=cc;LS.set('inst_cel',cs);drawWin();
+    });
+    bind('iCCalc',function(){
+      celSaveInputs();
+      var ks=LS.get('inst_knp',{sel:1,knps:{}});
+      var kk2=ks.knps[ks.sel]||{};
+      var Xk=numOrNull(kk2.X),Yk=numOrNull(kk2.Y),Hk=numOrNull(kk2.H);
+      if(!isFinite(Xk)||!isFinite(Yk)||!isFinite(Hk)){instToast('Заполните координаты КНП в окне «КНП»');return;}
+      var D=numOrNull(q('iCD').value),a=numOrNull(q('iCdir').value),e=numOrNull(q('iCme').value);
+      if(D==null||a==null){instToast('Введите дальность и дирекционный угол');return;}
+      var aG=a*100*0.06, eG=(e||0)*100*0.06;
+      var Dh=D*Math.cos(eG*Math.PI/180);
+      var Xc=Math.round(Xk+Dh*Math.sin(aG*Math.PI/180));
+      var Yc=Math.round(Yk+Dh*Math.cos(aG*Math.PI/180));
+      var Hc=Math.round(Hk+D*Math.sin(eG*Math.PI/180));
+      q('iCX').value=Xc;q('iCY').value=Yc;q('iCH').value=Hc;
+      var cs=LS.get('inst_cel',{sel:1,cels:{}});
+      var cc=cs.cels[cs.sel]||{name:'Ц-'+cs.sel,ch:0};
+      cc.X=String(Xc);cc.Y=String(Yc);cc.H=String(Hc);
+      cs.cels[cs.sel]=cc;LS.set('inst_cel',cs);
+      instToast('Цель: X='+Xc+' Y='+Yc+' H='+Hc);
+    });
+    bind('iCGo',function(){
+      var cc=celRead();if(cc===null)return;
+      if(!numOrNull(cc.X)||!numOrNull(cc.Y)){instToast('Укажите координаты цели (Расчет X,Y,H)');return;}
+      curTask='art';curVals=LS.get('vals_art',{});LS.set('curTask',curTask);
+      curVals.celX=cc.X;curVals.celY=cc.Y;curVals.celH=cc.H;
+      try{autofill();}catch(e){}
+      LS.set('vals_art',curVals);
+      hideWin();showTab('tasks');renderTask();window.calcTask();
+    });
+    bind('iCDir',function(){
+      var cc=celRead();if(cc===null)return;
+      var Xc=numOrNull(cc.X),Yc=numOrNull(cc.Y),Hc=numOrNull(cc.H);
+      if(!isFinite(Xc)||!isFinite(Yc)){instToast('Укажите координаты цели (Расчет X,Y,H)');return;}
+      var so=LS.get('inst_op',{sel:1,ops:{}});
+      var oo=(so.ops||{})[so.sel]||{};
+      var Xo=numOrNull(oo.X),Yo=numOrNull(oo.Y);
+      if(!isFinite(Xo)||!isFinite(Yo)){instToast('Заполните координаты ОП в окне «ОП»');return;}
+      var D=Math.round(Math.sqrt(Math.pow(Xc-Xo,2)+Math.pow(Yc-Yo,2)));
+      curTask='direct';curVals=LS.get('vals_direct',{});LS.set('curTask',curTask);
+      curVals.dirD=String(D);
+      var mt=LS.get('inst_meteo',{});
+      if(mt&&mt.type===1){
+        var T=parseFloat(String(mt.temp).replace(',','.'));
+        if(isFinite(T))curVals.dirT=String(Math.round((T-15)*10)/10);
+        var Wv=parseFloat(String(mt.windSpeed).replace(',','.'));
+        var wd=parseFloat(String(mt.windDir).replace(',','.'));
+        if(isFinite(Wv)&&Wv>0&&isFinite(wd)){
+          var wG=wd*6;
+          var sG=Math.atan2(Xc-Xo,Yc-Yo)*180/Math.PI;
+          var dw=(wG-sG)*Math.PI/180;
+          curVals.dirWlon=String(Math.round(Wv*Math.cos(dw)*10)/10);
+          curVals.dirWside=String(Math.round(Wv*Math.sin(dw)*10)/10);
+        }
+      }
+      LS.set('vals_direct',curVals);
+      hideWin();showTab('tasks');renderTask();window.calcTask();
+    });
+  }
   var cl=document.getElementById('instClose');if(cl)cl.onclick=hideWin;
 }
-function saveMeteo(){
+function saveMeteo(noClose){
   var mt=LS.get('inst_meteo',{});
   var ids=['iHp','iPr','iTm','iWd','iWs','iDl','iAWd','iAWs','iADl'];
   var bad=false;
@@ -5785,7 +5910,20 @@ function saveMeteo(){
   if(r1)mt.type=parseInt(r1.value,10);
   var r2=document.querySelector('input[name="wm"]:checked');if(r2)mt.wMode=parseInt(r2.value,10);
   var r3=document.querySelector('input[name="awm"]:checked');if(r3)mt.wpMode=parseInt(r3.value,10);
-  LS.set('inst_meteo',mt);instToast('Сохранено');hideWin();
+  LS.set('inst_meteo',mt);if(!noClose){instToast('Сохранено');hideWin();}
+}
+var CELCH=['ПЕХОТА','ОГОН.СРЕДСТВО','БРОНЕТ.ТЕХНИКА','АРТИЛЛЕРИЯ','МИН.БОЕПРИПАСЫ','КУРСИРУЮЩИЙ','ПУНКТ УПРАВЛ.','ЗДАНИЕ','СНЯТА'];
+function meteoCalc(){
+  var mt=LS.get('inst_meteo',{});
+  var el=document.getElementById('iMRes');if(!el)return;
+  var T=parseFloat(String(mt.temp||'').replace(',','.'));
+  var P=parseFloat(String(mt.press||'').replace(',','.'));
+  var out=[];
+  if(isFinite(T))out.push('ΔТ = '+(Math.round((T-15)*10)/10)+'°');
+  if(isFinite(P))out.push('Но = '+(Math.round((P-750)*10)/10)+' мм рт.ст.');
+  var Wv=parseFloat(String(mt.windSpeed||'').replace(',','.'));
+  if(isFinite(Wv)&&Wv>0)out.push('W = '+mt.windSpeed+' м/с, направление '+mt.windDir+' д.у');
+  el.innerHTML=out.length?('<div class="icenter">'+out.join('<br>')+'</div>'):'<div class="icenter ylab">Заполните метеоданные выше</div>';
 }
 document.body.insertAdjacentHTML('beforeend',
  '<div id="instWin" class="instwin hidden"><div class="insthead"><button class="instclose" id="instClose">✕</button><span id="instTitle"></span></div><div class="instbody" id="instBody"></div></div>');
