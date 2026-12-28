@@ -656,7 +656,9 @@ function speakSolution(result){
   else speak('Ответа ещё нет');
 }
 function calcTask(){
-  const r=SOLVE[curTask](curVals);
+  var r;
+  try{ r=SOLVE[curTask](curVals); }
+  catch(e){ document.getElementById('taskRes').innerHTML='<div class="res warn">Ошибка расчёта: '+(e&&e.message?e.message:e)+'</div>'; curResult=null; return; }
   if(r.err){document.getElementById('taskRes').innerHTML='<div class="res warn">'+esc(r.err)+'</div>';curResult=null;return;}
   curResult=r;LS.set('res_'+curTask,{html:'<div class="res">'+esc(r.html)+'</div>',voice:r.voice||r.html});
   document.getElementById('taskRes').innerHTML='<div class="res">'+esc(r.html)+'</div>';
@@ -5444,7 +5446,7 @@ TASKS.direct.desc='БП1 / БК6 / БК13: прицел, поправка нап
 /* ---------- пересчёт: показываем планшет ---------- */
 var _ct=window.calcTask;
 window.calcTask=function(){
-  if(typeof _ct==='function')_ct.apply(this,arguments);
+  if(typeof _ct==='function'){try{_ct.apply(this,arguments);}catch(e){try{document.getElementById('taskRes').innerHTML='<div class="res warn">Ошибка расчёта: '+(e&&e.message?e.message:e)+'</div>';curResult=null;}catch(e2){}}}
   try{
     if((curTask==='art'||curTask==='direct')&&curResult&&curResult.view){
       document.getElementById('taskRes').innerHTML='<div class="res tsres">'+curResult.view+'</div>';
@@ -5926,6 +5928,38 @@ document.querySelectorAll('#tab-inst .instbtn').forEach(function(el){
 
 })();
 
+</script>
+
+<script>
+/* защитная обвязка кнопки расчёта: делегированный обработчик с capture */
+(function(){
+  function showErr(msg){
+    try{
+      var box=document.getElementById('calcErrBox');
+      if(!box){
+        box=document.createElement('div');box.id='calcErrBox';box.className='res warn';
+        var btn=document.getElementById('calcBtn');
+        if(btn&&btn.parentNode)btn.parentNode.insertBefore(box,btn.nextSibling);
+      }
+      if(box){box.textContent=msg||'';box.style.display=msg?'block':'none';}
+    }catch(e){}
+  }
+  document.addEventListener('click',function(ev){
+    try{
+      var t=ev.target;if(!t||!t.closest)return;
+      var btn=t.closest('#calcBtn');if(!btn)return;
+      ev.stopPropagation();
+      showErr('');
+      if(typeof window.calcTask==='function'){window.calcTask();}
+      else if(typeof calcTask==='function'){calcTask();}
+      else{
+        var tn='';
+        try{tn=TASKS[curTask]?TASKS[curTask].name:'';}catch(e2){}
+        showErr('Расчёт недоступен: функция для задачи не найдена'+(tn?' («'+tn+'»)':'')+'.');
+      }
+    }catch(e){showErr('Ошибка расчёта: '+(e&&e.message?e.message:e));}
+  },true);
+})();
 </script>
 </body>
 </html>
