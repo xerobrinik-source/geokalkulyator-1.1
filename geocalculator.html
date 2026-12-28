@@ -5304,34 +5304,21 @@ function solveArt(v){
       warn.push('Наименьший угол возвышения через гребень '+fmt(ga)+' — прицел '+fmtP(pricel)+' меньше: снаряд может задеть гребень.');
   }
 
-  var spr=[],dVoTot=0,hasVo=false;
+  var spr=[];
   if(zkey){
     if(isFinite(num(v.artNv))&&num(v.artNv)>0){
       var i1=R34.iznosN(zkey,num(v.artNv));
-      if(i1!=null){dVoTot+=i1;hasVo=true;spr.push('ΔV0 износ (N='+Math.round(num(v.artNv))+') '+i1.toFixed(2)+'%');}
+      if(i1!=null)spr.push('ΔV0 износ (N='+Math.round(num(v.artNv))+') '+i1.toFixed(2)+'%');
     }
     if(isFinite(num(v.artDx))&&num(v.artDx)>0){
       var i2=R34.iznosAX(zkey,num(v.artDx));
-      if(i2!=null){dVoTot+=i2;hasVo=true;spr.push('ΔV0 удлинение каморы ('+Math.round(num(v.artDx))+' мм) '+i2.toFixed(2)+'%');}
+      if(i2!=null)spr.push('ΔV0 удлинение каморы ('+Math.round(num(v.artDx))+' мм) '+i2.toFixed(2)+'%');
     }
     if(isFinite(num(v.artTz))){
       var i3=R34.temperatura(zkey,num(v.artTz));
-      if(i3!=null){dVoTot+=i3;hasVo=true;spr.push('ΔV0 Тзар '+num(v.artTz)+'° '+(i3>=0?'+':'')+i3.toFixed(2)+'%');}
+      if(i3!=null)spr.push('ΔV0 Тзар '+num(v.artTz)+'° '+(i3>=0?'+':'')+i3.toFixed(2)+'%');
     }
   }
-  try{
-    var iaA=LS.get('inst_art',null);
-    if(iaA&&iaA.vars&&iaA.vars[iaA.sel]){
-      var ivA=iaA.vars[iaA.sel],voO=parseFloat(ivA.dVoOr),voZ=parseFloat(ivA.dVoZar);
-      if(isFinite(voO)||isFinite(voZ)){
-        var vs=(isFinite(voO)?voO:0)+(isFinite(voZ)?voZ:0);
-        dVoTot+=vs;hasVo=true;
-        spr.push('ΔVo ор+зар '+(vs>=0?'+':'')+vs.toFixed(1)+'%');
-      }
-      spr.push('весовой знак: '+(ZNAKI[ivA.znaki||0]||'—'));
-    }
-  }catch(e){}
-  if(hasVo)spr.push('ΔV0 суммарная '+(dVoTot>=0?'+':'')+dVoTot.toFixed(2)+'% — поправку дальности вносить по ТС №145');
 
   var cmd='Прицел '+fmtP(pricel)+'. Уровень '+fmt(urov)+'. Угломер '+fmt(ugom)+'.'+(isRG2?' Осколочным.':'');
   var L='Д-30: '+cyr(fo.name)+', '+ruCharge(key)+' заряд\nКОМАНДА: '+cmd+'\n\n';
@@ -5356,10 +5343,8 @@ function solveArt(v){
   if(mass!==0)rows.push(['Попр. на массу, тыс',fmtS(mass)]);
   if(dAvP!==0)rows.push(['ΔПрицела (вариант)',fmtS(dAvP)]);
   if(dAvD!==0)rows.push(['ΔДоворота (вариант)',fmtS(dAvD)]);
-  if(hasVo)rows.push(['ΔV0, %',(dVoTot>=0?'+':'')+dVoTot.toFixed(2)]);
   if(isRG2)rows.push(['Дальн.исч, м',String(Di)]);
   rows.push(['Дальн.топо, м',String(Dtopo)]);
-  rows.push(['Дов.топо, д.у',fmtS(dovT)]);
   rows.push(['Дир.угол топо, д.у',fmt(aT)]);
   rows.push(['Дир.угол исч, д.у',fmt(aI)]);
   rows.push(['Уг.места, д.у',fmtS(eps)]);
@@ -5382,8 +5367,6 @@ function solveArt(v){
     if(ooR){
       var o1=duFull(ooR.otn);if(isFinite(o1))rows.push(['Угломер ОТН, д.у',fmt(o1)]);
       var o2=duFull(ooR.ztn);if(isFinite(o2))rows.push(['Угломер ЗТН, д.у',fmt(o2)]);
-      if(ooR.veer)rows.push(['Веер, м',ooR.veer]);
-      if(ooR.uglUst)rows.push(['Уст.угломера, д.у',ooR.uglUst]);
     }}
   if(isRG2&&mprows.length){rows.push({sec:'Метеосредний:'});mprows.forEach(function(p){rows.push(p);});}
   rows.push({sec:'Рассчитанные поправки:'});
@@ -5427,18 +5410,6 @@ function solveDir(v){
   var dDmet=0;
   if(isFinite(Wl))dDmet+=0.1*row.dXw*(-Wl);
   if(isFinite(dT))dDmet+=0.1*(row.dXT!=null?row.dXT:0)*dT;
-  var dVoD=0;
-  try{
-    var iaD=LS.get('inst_art',null);
-    if(iaD&&iaD.vars&&iaD.vars[iaD.sel]){
-      var ivD=iaD.vars[iaD.sel],voO2=parseFloat(ivD.dVoOr),voZ2=parseFloat(ivD.dVoZar);
-      if(isFinite(voO2)||isFinite(voZ2))
-        dVoD=(isFinite(voO2)?voO2:0)+(isFinite(voZ2)?voZ2:0);
-    }
-  }catch(e){}
-  var dDvo=0;
-  if(dVoD&&isFinite(row.dXVo))dDvo=Math.round(row.dXVo*dVoD);
-  if(dDvo)dDmet+=dDvo;
   dDmet=Math.round(dDmet);
   var Di=D+dDmet;
   var row2=tsRowF(ch,Di,names)||row;
@@ -5450,7 +5421,6 @@ function solveDir(v){
   L+='Прицел: '+fmtP(row2.P)+(dZdir?'   Поправка направления: '+fmtS(dZdir):'')+'\n';
   L+='Время полёта: '+row2.t.toFixed(1)+' с   Дт: '+D+' м'+(dDmet?'   Ди: '+Di+' м':'')+'\n';
   L+='Скорость встречи: '+Math.round(row2.Vc)+' м/с\n';
-  if(dVoD)L+='ΔVo: '+(dVoD>=0?'+':'')+dVoD.toFixed(1)+'% → поправка дальности '+(dDvo>=0?'+':'')+dDvo+' м (коэф. таблицы '+row.dXVo+' м на 1%)\n';
   L+='\nЗнаки поправок на ветер и деривацию сверить с ТС №145.\n';
   var rows=[['Прицел, тыс',fmtP(row2.P)]];
   if(dZdir)rows.push(['Поправка направления, д.у',fmtS(dZdir)]);
@@ -5458,7 +5428,6 @@ function solveDir(v){
   if(dDmet)rows.push(['Дальн.исч, м',String(Di)]);
   rows.push(['Дальн.топо, м',String(D)]);
   rows.push(['Скорость встречи, м/с',String(Math.round(row2.Vc))]);
-  if(dDvo)rows.push(['Попр.на ΔV0, м',(dDvo>0?'+':'')+dDvo]);
   rows.push({sec:'Рассчитанные поправки:'});
   rows.push(['По дальности, м',dDmet?((dDmet>0?'+':'')+dDmet+' м'):'по ТС №145']);
   rows.push(['По направлению, д.у',dZdir?fmtS(dZdir):'по ТС №145']);
@@ -5497,6 +5466,13 @@ function autofill(){
     var el=document.getElementById(id);
     if(el&&String(el.value).trim()==='')el.value=s;
   };
+  var putO=function(id,val){
+    if(val==null||val==='')return;
+    var s=String(val);
+    if(!s.trim())return;
+    curVals[id]=s;
+    var el=document.getElementById(id);if(el)el.value=s;
+  };
   if(op&&op.ops){
     var o=op.ops[op.sel];
     if(o&&o.priv){put('opX',o.X);put('opY',o.Y);put('opH',o.H);put('artON',o.ON);}
@@ -5520,15 +5496,16 @@ function autofill(){
       }
     }
   }
-  if(mt&&mt.type==='sred'){
-    put('artHams',mt.hpost);
-    var tv=parseFloat(mt.temp);if(isFinite(tv))put('artT',Math.round((tv-15)*10)/10);
-    var pv=parseFloat(mt.press);if(isFinite(pv))put('artP',Math.round((pv-750)*10)/10);
+  if(av&&av.vars&&av.vars[av.sel]&&av.vars[av.sel].Tz){putO('artTz',av.vars[av.sel].Tz);}
+  if(mt&&(mt.type===0||mt.type===1)){
+    putO('artHams',mt.hpost);
+    var tv=parseFloat(mt.temp);if(isFinite(tv))putO('artT',Math.round((tv-15)*10)/10);
+    var pv=parseFloat(mt.press);if(isFinite(pv))putO('artP',Math.round((pv-750)*10)/10);
     var wv=parseFloat(mt.windSpeed);
     if(isFinite(wv)&&wv>0){
-      put('artW',wv);
+      putO('artW',wv);
       var wd=parseFloat(mt.windDir);
-      if(isFinite(wd))put('artWdir',fmt(wd*100));
+      if(isFinite(wd))putO('artWdir',fmt(wd*100));
     }
   }
   LS.set('vals_art',curVals);
@@ -5558,6 +5535,7 @@ window.renderTask=function(){
 
 /* ================= ВКЛАДКА «УСТАНОВКИ» ================= */
 var WIN=null;
+var CELCHAR=['ПЕХОТА','ОГОН.СРЕДСТВО','БРОНЕТ.ТЕХНИКА','ПУНКТ УПР.','ДРУГОЕ'];
 function showWin(k){
   WIN=k;
   document.getElementById('instWin').classList.remove('hidden');
@@ -5654,7 +5632,7 @@ function drawWin(){
     b+='<button class="itool" id="iSave">Сохранить</button>';
   }else if(WIN==='op'){
     var so=LS.get('inst_op',{sel:1,ops:{}});
-    var oo=so.ops[so.sel]||{name:'ОП-'+so.sel,priv:true,av:1,count:'',X:'',Y:'',H:'',ON:'',otn:'',ztn:'',pab:'',or:0,az:'',veer:'',uglUst:''};
+    var oo=so.ops[so.sel]||{name:'ОП-'+so.sel,priv:true,av:1,count:'',X:'',Y:'',H:'',ON:'',otn:'',ztn:'',pab:'',or:0,az:''};
     var iav3=LS.get('inst_art',{sel:1,vars:{}});
     var iv3=iav3.vars[iav3.sel]||{ammo:0,vzr:0,ch:0,traj:0,Tz:'',dVoOr:''};
     var am3=AMMO[iv3.ammo]||AMMO[0];
@@ -5678,8 +5656,6 @@ function drawWin(){
     b+='<div class="icenter"><i>Азимутальный указатель<br>на ориентир:</i></div>';
     b+=row('Ориентир:',ibtn('iOr',ORI[oo.or||0]));
     b+=row('Азимут.ук, д.у:',iinp('iAz',oo.az));
-    b+=row('Веер, м:',iinp('iVeer',oo.veer));
-    b+=row('Уст.угломера, д.у:',iinp('iUUgl',oo.uglUst));
     b+='<button class="itool" id="iShare">Поделиться</button>';
     b+='<button class="itool" id="iSave">Сохранить</button>';
   }else if(WIN==='meteo'){
@@ -5703,6 +5679,28 @@ function drawWin(){
     b+=row('Пуля ВР-2:',ibtn('iAB',mt.wpBullet===1?'Т-46':'ЗП-1'));
     b+=row('Дальность ВР-2, м:',iinp('iADl',mt.wpDalm));
     b+='<button class="itool" id="iSave">Сохранить</button>';
+  }else if(WIN==='cel'){
+    var cs=LS.get('inst_cel',{sel:1,targets:{}});
+    var ct=cs.targets[cs.sel]||{charI:0,br:0,cov:0,d:'',a:'',e:'',X:'',Y:'',H:'',fr:'',gc:''};
+    var ks2=LS.get('inst_knp',{sel:1,knps:{}});
+    var kk2=ks2.knps[ks2.sel]||{name:'КНП-'+ks2.sel};
+    b+=row('<span class="glab">КНП:</span>',ibtn('iCKnp',kk2.name||('КНП-'+ks2.sel)));
+    b+=row('Дальность, м:',iinp('iCD',ct.d));
+    b+=row('Угол дир. (д.у):',iinp('iCA',ct.a));
+    b+=row('Угол места (д.у):',iinp('iCE',ct.e));
+    b+='<button class="itool" id="iCCalc">Расчет (X,Y,H)</button>';
+    b+=row('<span class="glab">ЦЕЛЬ:</span>',ibtn('iSel','Ц-'+cs.sel));
+    b+=row('Характер:',ibtn('iCChar',CELCHAR[ct.charI||0]));
+    b+=row('Бронированная:','<input type="checkbox" id="iCBr"'+(ct.br?' checked':'')+'>');
+    b+=row('Укрытая:','<input type="checkbox" id="iCCov"'+(ct.cov?' checked':'')+'>');
+    b+=row('X, м:',iinp('iCX',ct.X));
+    b+=row('Y, м:',iinp('iCY',ct.Y));
+    b+=row('H, м:',iinp('iCH',ct.H));
+    b+=row('Фронт, м:',iinp('iCFr',ct.fr));
+    b+=row('Глубина, м:',iinp('iCGc',ct.gc));
+    b+='<div class="icenter">Данные отсюда подставляются в задачу «Д-30 установки»: ОП и ОН, КНП, комплект и заряд, метео.</div>';
+    b+='<button class="itool" id="iCArt" style="background:#1a56db;color:#fff">УСТАНОВКИ</button>';
+    b+='<button class="itool" id="iCDir">Прямая наводка</button>';
   }
   body.innerHTML=b;
   bindWin();
@@ -5797,10 +5795,10 @@ function bindWin(){
     });
     bind('iSave',function(){
       var so=LS.get('inst_op',{sel:1,ops:{}});
-      var vals=[q('iX').value,q('iY').value,q('iH').value,q('iCount').value,q('iON').value,q('iOtn').value,q('iZtn').value,q('iPab').value,q('iAz').value,q('iVeer').value,q('iUUgl').value];
+      var vals=[q('iX').value,q('iY').value,q('iH').value,q('iCount').value,q('iON').value,q('iOtn').value,q('iZtn').value,q('iPab').value,q('iAz').value];
       if(badXY(vals)){instToast('Некорректное значение координат или высоты!');return;}
       var oo=so.ops[so.sel]||{priv:true,av:1,or:0,name:'ОП-'+so.sel};
-      oo.X=vals[0];oo.Y=vals[1];oo.H=vals[2];oo.count=vals[3];oo.ON=vals[4];oo.otn=vals[5];oo.ztn=vals[6];oo.pab=vals[7];oo.az=vals[8];oo.veer=vals[9];oo.uglUst=vals[10];
+      oo.X=vals[0];oo.Y=vals[1];oo.H=vals[2];oo.count=vals[3];oo.ON=vals[4];oo.otn=vals[5];oo.ztn=vals[6];oo.pab=vals[7];oo.az=vals[8];
       oo.priv=!!q('iPriv').checked;
       so.ops[so.sel]=oo;LS.set('inst_op',so);instToast('Сохранено');hideWin();
     });
@@ -5809,6 +5807,73 @@ function bindWin(){
     bind('iSave',function(){saveMeteo(true);instToast('Сохранено');});
     bind('iAB',function(){
       var mt=LS.get('inst_meteo',{});mt.wpBullet=(mt.wpBullet===1?0:1);LS.set('inst_meteo',mt);drawWin();
+    });
+  }else if(WIN==='cel'){
+    bind('iCKnp',function(){var ks=LS.get('inst_knp',{sel:1,knps:{}});ks.sel=ks.sel%5+1;LS.set('inst_knp',ks);drawWin();});
+    bind('iCChar',function(){var cs=LS.get('inst_cel',{sel:1,targets:{}});var ct=cs.targets[cs.sel]||{};ct.charI=((ct.charI||0)+1)%CELCHAR.length;cs.targets[cs.sel]=ct;LS.set('inst_cel',cs);drawWin();});
+    bind('iCCalc',function(){
+      var ks=LS.get('inst_knp',{sel:1,knps:{}});var kk=ks.knps[ks.sel]||{X:'',Y:'',H:''};
+      var Xk=numOrNull(kk.X),Yk=numOrNull(kk.Y),Hk=numOrNull(kk.H);
+      if(!isFinite(Xk)||!isFinite(Yk)){instToast('Введите координаты КНП в окне «КНП»!');return;}
+      var D=numOrNull(q('iCD').value),a=du(q('iCA').value),e=numOrNull(q('iCE').value);
+      if(!(D>0)||isNaN(a)){instToast('Введите дальность и дир. угол цели!');return;}
+      var rad=a/R2M;
+      var Xc=Xk+D*Math.cos(rad),Yc=Yk+D*Math.sin(rad);
+      var Hc=(isFinite(Hk)?Hk:0);
+      if(isFinite(e))Hc+=D*Math.tan(e*0.06*Math.PI/180);
+      q('iCX').value=String(Math.round(Xc));
+      q('iCY').value=String(Math.round(Yc));
+      q('iCH').value=String(Math.round(Hc));
+      instToast('Координаты цели рассчитаны');
+    });
+    bind('iCArt',function(){
+      var cs=LS.get('inst_cel',{sel:1,targets:{}});
+      var ct=cs.targets[cs.sel]=cs.targets[cs.sel]||{};
+      ct.d=q('iCD').value;ct.a=q('iCA').value;ct.e=q('iCE').value;
+      ct.X=q('iCX').value;ct.Y=q('iCY').value;ct.H=q('iCH').value;
+      ct.fr=q('iCFr').value;ct.gc=q('iCGc').value;
+      ct.br=q('iCBr').checked;ct.cov=q('iCCov').checked;
+      LS.set('inst_cel',cs);
+      if(badXY([ct.X,ct.Y,ct.H,ct.fr,ct.gc])){instToast('Некорректное значение!');return;}
+      if(numOrNull(ct.X)==null||numOrNull(ct.Y)==null){instToast('Нажмите «Расчет (X,Y,H)» или введите координаты цели!');return;}
+      curTask='art';curVals=LS.get('vals_art',{});LS.set('curTask','art');
+      curVals.celX=ct.X;curVals.celY=ct.Y;curVals.celH=ct.H;
+      if(ct.gc)curVals.artGc=ct.gc;
+      LS.set('vals_art',curVals);
+      hideWin();showTab('tasks');renderTask();
+      LS.set('vals_art',curVals);window.calcTask();
+    });
+    bind('iCDir',function(){
+      var cs=LS.get('inst_cel',{sel:1,targets:{}});
+      var ct=cs.targets[cs.sel]=cs.targets[cs.sel]||{};
+      ct.X=q('iCX').value;ct.Y=q('iCY').value;ct.H=q('iCH').value;ct.d=q('iCD').value;
+      LS.set('inst_cel',cs);
+      var Xo=null,Yo=null;
+      var so=LS.get('inst_op',{sel:1,ops:{}});var oo=(so&&so.ops)?(so.ops[so.sel]||{}):{};
+      Xo=numOrNull(oo.X);Yo=numOrNull(oo.Y);
+      var Xc=numOrNull(q('iCX').value),Yc=numOrNull(q('iCY').value);
+      var D=numOrNull(q('iCD').value);
+      if(isFinite(Xo)&&isFinite(Yo)&&isFinite(Xc)&&isFinite(Yc)){
+        var dOP=Math.hypot(Xc-Xo,Yc-Yo);
+        if(!(D>0)||Math.abs(dOP-D)>50)D=Math.round(dOP);
+      }
+      if(!(D>0)){instToast('Нужны координаты цели или дальность!');return;}
+      curTask='direct';curVals=LS.get('vals_direct',{});LS.set('curTask','direct');
+      curVals.dirD=String(Math.round(D));
+      var mt=LS.get('inst_meteo',null);
+      if(mt){
+        var tv=parseFloat(mt.temp);if(isFinite(tv))curVals.dirT=String(Math.round((tv-15)*10)/10);
+        var wv=parseFloat(mt.windSpeed),wd=parseFloat(mt.windDir);
+        if(isFinite(wv)&&wv>0&&isFinite(wd)){
+          var aDir=du(q('iCA').value);
+          if(isNaN(aDir))aDir=(isFinite(Xo)&&isFinite(Yo)&&isFinite(Xc)&&isFinite(Yc))?dirA(Xo,Yo,Xc,Yc):0;
+          var dA=(norm(wd*100+3000)-norm(aDir))*2*Math.PI/6000;
+          curVals.dirWlon=String(Math.round(wv*Math.cos(dA)*10)/10);
+          curVals.dirWside=String(Math.round(wv*Math.sin(dA)*10)/10);
+        }
+      }
+      LS.set('vals_direct',curVals);
+      hideWin();showTab('tasks');renderTask();window.calcTask();
     });
   }
   var cl=document.getElementById('instClose');if(cl)cl.onclick=hideWin;
@@ -5832,6 +5897,26 @@ function saveMeteo(noClose){
   var r2=document.querySelector('input[name="wm"]:checked');if(r2)mt.wMode=parseInt(r2.value,10);
   var r3=document.querySelector('input[name="awm"]:checked');if(r3)mt.wpMode=parseInt(r3.value,10);
   LS.set('inst_meteo',mt);if(!noClose){instToast('Сохранено');hideWin();}
+}
+function meteoCalc(){
+  var res=document.getElementById('iMRes');if(!res)return;
+  var t=numOrNull(document.getElementById('iTm').value);
+  var p=numOrNull(document.getElementById('iPr').value);
+  var w=numOrNull(document.getElementById('iWs').value);
+  var wd=numOrNull(document.getElementById('iWd').value);
+  function sgn(x){var v=Math.round(Math.abs(x)*10)/10;return (x>=0?'+':'−')+v;}
+  var L='';
+  if(isFinite(t))L+='ΔТ = '+(Math.round((t-15)*10)/10).toFixed(1).replace('.',',')+'°\n';
+  if(isFinite(p))L+='Но = '+(Math.round((p-750)*10)/10).toFixed(1).replace('.',',')+' мм\n';
+  if(isFinite(w)&&w>0&&isFinite(wd)){
+    var so=LS.get('inst_op',{sel:1,ops:{}});var oo=(so&&so.ops)?(so.ops[so.sel]||{}):{};
+    var aON=du(oo.ON);if(isNaN(aON))aON=0;
+    var dA=(norm(wd*100+3000)-norm(aON))*2*Math.PI/6000;
+    L+='Ветер '+w+' м/с из '+fmt(wd*100)+':\n';
+    L+='продольный '+sgn(w*Math.cos(dA))+' м/с (плюс — попутный)\n';
+    L+='боковой '+sgn(w*Math.sin(dA))+' м/с (плюс — справа)';
+  }
+  res.textContent=L||'Введите температуру, давление и ветер.';
 }
 document.body.insertAdjacentHTML('beforeend',
  '<div id="instWin" class="instwin hidden"><div class="insthead"><button class="instclose" id="instClose">✕</button><span id="instTitle"></span></div><div class="instbody" id="instBody"></div></div>');
